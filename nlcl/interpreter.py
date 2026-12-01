@@ -23,7 +23,7 @@ TRUE_BY_DEFAULT = {"visible", "enabled", "active", "alive", "running"}
 class Question:
     text: str
     op: Op
-    field: str
+    field: str                       # which op field the answer fills ("domain")
     options: list[str] = field(default_factory=list)
 
 
@@ -31,8 +31,8 @@ class Question:
 class Outcome:
     messages: list[str] = field(default_factory=list)
     question: Question | None = None
-    followup: str | None = None
-    meta: list[Op] = field(default_factory=list)
+    followup: str | None = None      # soft prompt ("What properties should it have?")
+    meta: list[Op] = field(default_factory=list)   # SHOW/BUILD/RUN/... for the runtime
     changed: bool = False
 
 
@@ -58,7 +58,7 @@ class Interpreter:
             if r.followup:
                 out.followup = r.followup
             if r.question:
-                # Remaining ops wait until the question is answered.
+                # remaining ops wait until the question is answered
                 r.question.op.props.setdefault("__rest__", [o.to_dict() for o in ops[i + 1:]])
                 out.question = r.question
                 break
@@ -70,25 +70,10 @@ class Interpreter:
         fn = getattr(self, f"_op_{op.action.lower()}", None)
         if not fn:
             return Outcome([f"(ignored unsupported action {op.action})"])
-
-        # Keep each operation atomic. A failed operation must not leave partial
-        # changes behind (for example, a kind change before an invalid parent).
-        before = self.state.to_json()
-        undo_stack = self.state._undo
         try:
             return fn(op)
         except ValueError as e:
-            self._restore_state(before, undo_stack)
             return Outcome([f"error: {e}"])
-        except Exception:
-            self._restore_state(before, undo_stack)
-            raise
-
-    def _restore_state(self, serialized: str, undo_stack: list[str]) -> None:
-        restored = SystemState.from_json(serialized)
-        self.state.__dict__.clear()
-        self.state.__dict__.update(restored.__dict__)
-        self.state._undo = undo_stack
 
     def answer(self, q: Question, reply: str, parsed_ops: list[Op] | None = None) -> Outcome:
         """Fill the pending op with the user's reply and continue."""
@@ -102,7 +87,7 @@ class Interpreter:
                 return Outcome([f"Please choose one of: {', '.join(q.options)}"], question=q)
             op.domain = dom
             op.props.pop("__domain_candidates__", None)
-            # The reply may also carry a kind / props ("a game object with 100 health").
+            # the reply may also carry a kind / props ("a game object with 100 health")
             for p in parsed_ops or []:
                 if p.action == "CREATE":
                     if p.kind and p.kind != "object" and (op.kind in (None, "object")):
@@ -152,7 +137,7 @@ class Interpreter:
             if not pe:
                 out.messages.append(f"note: parent '{op.parent}' not found; created at top level")
             elif pe.domain != domain:
-                # Cross-domain "for": e.g. a CAD enclosure for an embedded board.
+                # cross-domain "for": e.g. a CAD enclosure for an embedded board
                 op.props.setdefault("for_entity", pe.name)
                 if pe.domain == "embedded":
                     op.props.setdefault("board", pe.kind)
@@ -169,7 +154,7 @@ class Interpreter:
         for i in range(op.count):
             base = op.name or kind
             if op.count > 1:
-                base = f"{base0}{nxt + i}"
+                base = f"{base0}{nxt + i}"         # enemy4, enemy5 ... never enemy12
             name = st.unique_name(base)
             eid = st.new_id(kind)
             props = module.default_props(kind)
@@ -182,7 +167,7 @@ class Interpreter:
                                 + (f" {self._fmt(props)}" if props else ""))
             for w in module.validate(e):
                 out.messages.append(f"  warning: {w}")
-        # "create 3 enemies ... and make them red": following SETs apply to the whole group.
+        # "create 3 enemies ... and make them red": following SETs apply to the whole group
         st.focus_group = group if len(group) > 1 else []
         out.changed = True
         real = {k for k in op.props if not k.startswith("__") and k != "subtype"}
@@ -197,7 +182,7 @@ class Interpreter:
             if pe and (not cands or pe.domain in cands):
                 return pe.domain
         hints = op.props.get("__domain_hints__") or []
-        # "use hardware" then "create a counter": the default domain wins when it knows the kind.
+        # "use hardware" then "create a counter": the default domain wins when it knows the kind
         dd = self.state.default_domain
         if dd and (dd in cands or dd in hints):
             return dd
@@ -211,7 +196,7 @@ class Interpreter:
             return cands[0]
         if self.state.default_domain and (not cands or self.state.default_domain in cands):
             return self.state.default_domain
-        # Context: the domain of what the user is working on (focus, then most used).
+        # context: the domain of what the user is working on (focus, then most used)
         if cands:
             focus = self.state.resolve(None)
             if focus and focus.domain in cands:
@@ -343,14 +328,7 @@ class Interpreter:
 
     def _op_unset(self, op: Op) -> Outcome:
         e = self._target(op.target)
-        gone = []
-        for key in op.props:
-            normalized = norm_name(key)
-            if normalized in e.props:
-                del e.props[normalized]
-                gone.append(normalized)
-        if not gone:
-            return Outcome([f"{e.name}: no matching properties to remove"], changed=False)
+        gone = [k for k in op.props if e.props.pop(norm_name(k), None) is not None or True]
         self.state.focus = e.id
         return Outcome([f"{e.name}: removed {', '.join(gone)}"], changed=True)
 
@@ -386,7 +364,7 @@ class Interpreter:
         return Outcome([f"renamed {old} -> {e.name}" + (f" (updated {n} reference(s))" if n else "")], changed=True)
 
     def _rewrite_refs(self, old: str, new: str) -> int:
-        """Rename references to an entity: triggers, conditions, values, send targets, links."""
+        """Rename every reference to an entity: triggers, conditions, values, send targets, links."""
         count = 0
         pat = re.compile(rf"(?<![\w.]){re.escape(old)}(?=\.)")
         for x in self.state.entities.values():
@@ -518,7 +496,7 @@ class Interpreter:
         focus_targets = self._targets(op.target)
         explicit = op.target is not None
         default_owner = focus_targets[-1]
-        # Decide the owner of every action: the entity whose property it changes.
+        # 1. decide the owner of every action: the entity whose property it changes
         groups: dict[str, list[dict]] = {}
         order: list[str] = []
         free: list[dict] = []
@@ -552,8 +530,10 @@ class Interpreter:
             groups.setdefault(owner.id, []).append(a)
             if owner.id not in order:
                 order.append(owner.id)
-        # Actions without their own property stay with the explicit owner, else with
-        # the first action's owner, else with the focus.
+        # actions with no property of their own (destroy, log, move, call ...) go with the first owner,
+        # or with the focus when no action names a property
+        # actions without a property of their own (destroy, log, move, call ...) stay with the rule's
+        # explicit owner, else go with the first action's owner, else with the focus
         if free:
             homes = focus_targets if (explicit or not order) else [self.state.entities[order[0]]]
             for h in homes:
@@ -567,7 +547,7 @@ class Interpreter:
             if not acts:
                 continue
             b = dict(b0, do=[dict(a) for a in acts])
-            # Collision rule moved onto the partner: the partner's partner is the original owner.
+            # collision rule moved onto the partner: the partner's partner is the original owner
             if b.get("with") and b["with"] in (e.ident, ident(e.kind)) and e is not default_owner:
                 b["with"] = default_owner.ident
             b = self._qualify(b, e)
@@ -577,8 +557,8 @@ class Interpreter:
     def _attach(self, e: Entity, b: dict) -> Outcome:
         e.behaviors.append(b)
         self.state.focus = e.id
-        # Make sure referenced own properties exist (so code generators declare them),
-        # typed by how they are used.
+        # make sure referenced own properties exist (so code generators declare them),
+        # typed by how they are used
         bool_names = set()
         for expr in [b.get("if") or ""] + [a.get("value", "") for a in b["do"]]:
             bool_names |= set(re.findall(r"!\s*([A-Za-z_]\w*)", expr))
@@ -600,7 +580,9 @@ class Interpreter:
                         + f" -> {len(b['do'])} action(s)"], changed=True)
 
     def _qualify(self, b: dict, owner: Entity) -> dict:
-        """Resolve names in a behaviour relative to its owner."""
+        """Resolve every name in a behaviour relative to its owner:
+        own prop -> name ; other entity's prop -> entity.prop ; 'bob_lives' -> bob.lives ;
+        an unknown word compared with == / assigned (state == idle, set mode to eco) -> "string"."""
         all_props = {k for x in self.state.entities.values() for k in x.props}
 
         def resolve(n: str) -> str | None:
@@ -633,18 +615,16 @@ class Interpreter:
                     if r is None and v not in all_props and (prev in ("==", "!=") or nxt in ("==", "!=") and i > 0
                                                              or (assigned and lone)):
                         if prev in ("==", "!=") or (assigned and lone):
-                            v = f'"{v}"'
+                            v = f'"{v}"'          # state == idle -> state == "idle"
                     elif r is not None:
                         v = r
                 out.append(v)
             return validate_expr(" ".join(out))
-
         if b.get("if"):
             try:
                 b["if"] = q(b["if"])
             except ValueError:
                 pass
-
         for a in b["do"]:
             for k in ("value", "x", "y", "z"):
                 if k in a and isinstance(a[k], str):
@@ -652,12 +632,6 @@ class Interpreter:
                         a[k] = q(a[k], assigned=(k == "value" and a["op"] == "set"))
                     except ValueError:
                         pass
-            # Normalize send destinations for every trigger and every send action.
-            if a.get("op") == "send" and a.get("to"):
-                t = self.state.resolve(a["to"])
-                if t:
-                    a["to"] = t.name
-
         if b["on"].startswith("change:"):
             ent, prop = self._split_ref(b["on"][7:])
             if ent is not None:
@@ -666,6 +640,10 @@ class Interpreter:
                 h = self._holder(b["on"][7:], exclude=owner, near=owner)
                 if h is not None:
                     b["on"] = f"change:{h.ident}.{b['on'][7:]}"
+            if a["op"] == "send" and a.get("to"):
+                t = self.state.resolve(a["to"])
+                if t:
+                    a["to"] = t.name
         if b["on"].startswith("input:"):
             key = b["on"].split(":", 1)[1]
             t = self.state.resolve(key.replace("_", " "))
@@ -697,11 +675,9 @@ class Interpreter:
 
     def _op_focus(self, op: Op) -> Outcome:
         e = self._target(op.target)
-        if self.state.focus == e.id:
-            return Outcome([f"now working on {e.name}"], changed=False)
         self.state.focus = e.id
         self.state.focus_group = []
-        return Outcome([f"now working on {e.name}"], changed=True)
+        return Outcome([f"now working on {e.name}"], changed=False)
 
     @staticmethod
     def _fmt(props: dict) -> str:
