@@ -132,3 +132,61 @@ language(powershell, '.ps1',   'powershell -File main.ps1').
 language(matlab,     '.m',     'octave main.m').
 
 discoverable(Name) :- language(Name, _, _), \+ learned_module(Name, _, _).
+
+% ---------------------------------------------------------------- reviewed synonyms
+% synonym(FromWords, ToWords, Support): fixed, human-reviewed rewrites (not learned)
+synonym([fsm],           [state, machine], 1).
+synonym([finite, state, machine], [state, machine], 1).
+synonym([microcontroller], [esp32], 1).
+
+% ---------------------------------------------------------------- fuzzy meanings (nlcl/fuzzy.py)
+% vague(Word, Property, Term): Term is low | medium | high; Property any = the property named in the sentence
+vague(fast,     speed,      high).  vague(quick,    speed,      high).
+vague(speedy,   speed,      high).  vague(rapid,    speed,      high).
+vague(slow,     speed,      low).   vague(sluggish, speed,      low).
+vague(bright,   brightness, high).  vague(brilliant, brightness, high).
+vague(dim,      brightness, low).   vague(dark,     brightness, low).
+vague(strong,   power,      high).  vague(weak,     power,      low).
+vague(big,      size,       high).  vague(large,    size,       high).
+vague(huge,     size,       high).  vague(small,    size,       low).
+vague(tiny,     size,       low). 
+vague(hot,      temperature, high). vague(warm,     temperature, medium).
+vague(cold,     temperature, low).  vague(cool,     temperature, low).
+vague(loud,     volume,     high).  vague(quiet,    volume,     low).
+vague(high,     any,        high).  vague(low,      any,        low).
+vague(medium,   any,        medium).
+
+% comparative(Word, Property, Direction)
+comparative(faster,   speed,      up).    comparative(quicker,  speed,      up).
+comparative(slower,   speed,      down).
+comparative(brighter, brightness, up).    comparative(dimmer,   brightness, down).
+comparative(darker,   brightness, down).
+comparative(stronger, power,      up).    comparative(weaker,   power,      down).
+comparative(bigger,   size,       up).    comparative(larger,   size,       up).
+comparative(smaller,  size,       down).
+comparative(hotter,   temperature, up).   comparative(warmer,   temperature, up).
+comparative(colder,   temperature, down). comparative(cooler,   temperature, down).
+comparative(louder,   volume,     up).    comparative(quieter,  volume,     down).
+comparative(higher,   any,        up).    comparative(lower,    any,        down).
+
+% hedge(Word, Exponent): >1 concentrates the fuzzy set (very), <1 dilates it (somewhat)
+hedge(very, 2.0).     hedge(really, 2.0).   hedge(super, 3.0).     hedge(extremely, 3.0).
+hedge(incredibly, 3.0). hedge(quite, 1.5).  hedge(pretty, 1.5).    hedge(fairly, 0.75).
+hedge(somewhat, 0.5). hedge(rather, 0.75).  hedge(slightly, 0.5).  hedge(kind_of, 0.5).
+hedge(a_bit, 0.5).    hedge(a_little, 0.5).
+
+% amount(Word, Share): relative change as a share of the property's range
+amount(default, 0.2).  amount(a_bit, 0.1).  amount(a_little, 0.1). amount(slightly, 0.1).
+amount(somewhat, 0.15). amount(much, 0.4).  amount(a_lot, 0.4).    amount(way, 0.5). amount(far, 0.5).
+
+% range_for(Kind, Domain, Property, Low, High): the first matching clause wins (specific before generic)
+range_for(car,   _,    speed, 0, 200).
+range_for(robot, _,    speed, 0, 5).
+range_for(_,     game, speed, 0, 20).
+range_for(_,     _,    speed, 0, 100).
+range_for(_,     _,    brightness, 0, 255).
+range_for(_,     _,    health, 0, 100).
+range_for(_,     _,    power, 0, 100).
+range_for(_,     _,    size, 0, 100).
+range_for(_,     _,    volume, 0, 100).
+range_for(_,     _,    temperature, 0, 100).
