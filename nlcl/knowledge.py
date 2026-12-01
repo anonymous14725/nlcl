@@ -107,6 +107,16 @@ class Knowledge:
         # longest phrases first so "get rid of" wins over "get"
         return sorted(out, key=lambda x: -len(x[0]))
 
+    def synonyms(self) -> list[tuple[list[str], list[str], int]]:
+        """Reviewed synonyms (core.pl): [fsm] -> [state, machine].  Same shape as rewrites()."""
+        out = []
+        for r in self.pl.query("synonym(F, T, S)", limit=100000):
+            out.append((list(r["F"]), list(r["T"]), int(r["S"])))
+        from . import lexicon
+        seen = {tuple(w.lower() for w in f) for f, _, _ in out}          # core.pl rows win over the lexicon
+        out += [r for r in lexicon.rewrites() if tuple(r[0]) not in seen]
+        return sorted(out, key=lambda x: -len(x[0]))
+
     def add_rewrite(self, frm: list[str], to: list[str], support: int = 1) -> None:
         f, t = mk_list([Atom(w) for w in frm]), mk_list([Atom(w) for w in to])
         self.pl.retract_all("rewrite", 3, lambda c: fmt(c.args[0]) == fmt(f))
