@@ -173,7 +173,10 @@ class FixThroughLanguage(unittest.TestCase):
                           "edits": [{"file": "calc.py", "search": "for x in items", "replace": "for x in items:"}]})
         s = session(fb)
         out = run(s, f'fix "{f}": it has a syntax error')
-        self.assertIn("fixed 1 file", out)
+        self.assertIn("Apply this fix", out)                       # proposal first ...
+        self.assertEqual(f.read_text(encoding="utf-8"), BROKEN)    # ... nothing written yet
+        out = run(s, "yes")                                        # confirmation applies it
+        self.assertIn("applied the fix to 1 file", out)
         self.assertIn("for x in items:", f.read_text(encoding="utf-8"))
         self.assertIn("syntax error", fb.calls[0][-1]["content"])
 
@@ -192,6 +195,8 @@ class FixThroughLanguage(unittest.TestCase):
         s.mode = "rules"
         run(s, "use python", "create a counter called c", "every 1 second, increase count by 1")
         out = run(s, "fix the python module: the counter should go up by 2")
+        self.assertIn("Apply this fix", out)
+        out += "\n" + run(s, "yes")
         main = s.build_dir / "python" / "main.py"
         self.assertIn("self.count += 2", main.read_text(encoding="utf-8"), out)
         self.assertEqual(len(s.state.patches), 1)
