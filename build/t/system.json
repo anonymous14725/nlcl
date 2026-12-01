@@ -1,0 +1,29 @@
+{
+  "ir": {
+    "name": "t",
+    "focus": "program_1",
+    "focus_group": [],
+    "default_domain": null,
+    "counter": 1,
+    "entities": [
+      {
+        "id": "program_1",
+        "name": "calc",
+        "domain": "kotlin",
+        "kind": "program",
+        "props": {
+          "precision": 2
+        },
+        "behaviors": [],
+        "parent": null
+      }
+    ],
+    "links": [],
+    "history": [
+      "create a kotlin program called calc with precision 2"
+    ],
+    "patches": [],
+    "shell_log": []
+  },
+  "channels": []
+}

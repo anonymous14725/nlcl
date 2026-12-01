@@ -1,0 +1,16 @@
+{
+  "language": "kotlin",
+  "project": "t",
+  "entities": [
+    {
+      "name": "calc",
+      "kind": "program",
+      "props": {
+        "precision": 2
+      },
+      "behaviors": [],
+      "parent": null
+    }
+  ],
+  "channels": []
+}

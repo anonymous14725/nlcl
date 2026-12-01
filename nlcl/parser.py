@@ -169,11 +169,63 @@ class RuleParser:
         return res
 
     # ================================================================ helpers
+    COLOR_WORDS = r"(?:red|green|blue|yellow|black|white|orange|purple|pink|gr[ae]y|brown|cyan|magenta|gold|silver)"
+
+    def _phrasing(self, text: str) -> str:
+        """Different ways of saying the same thing -> the canonical phrasing the frames know.
+        (needs to be / must be -> should be, whose X is Y -> with X Y, put / get -> add, ...)"""
+        t = text
+        t = re.sub(r"\b(?:needs?|has|have|ought|got|must)\s+to\s+be\b|\bmust\s+be\b", "should be", t, flags=re.I)
+        t = re.sub(r"\bwhose\s+([a-z_]\w*)\s+(?:is|are)\s+", r"with \1 ", t, flags=re.I)
+        t = re.sub(r",\s*each\s+with\b", " with", t, flags=re.I)
+        t = re.sub(r"\bwith\s+an?\s+([a-z_]\w*)\s+of\s+(?=[\w\"'-])", r"with \1 ", t, flags=re.I)
+        t = re.sub(r"\band\s+an?\s+([a-z_]\w*)\s+of\s+(?=[\w\"'-])", r"and \1 ", t, flags=re.I)
+        t = re.sub(r"\btwo\s+times\s+as\b", "twice as", t, flags=re.I)
+        t = re.sub(r"\b(?:just\s+)?a\s+(?:tad|touch|smidge|smidgen|hair|notch|tiny\s+bit|wee\s+bit)\b", "a bit", t, flags=re.I)
+        t = re.sub(r"\bjust\s+(?=a\s+(?:bit|little|lot)\b)", "", t, flags=re.I)
+        m = re.match(r"^\s*(dim|brighten|darken|speed\s+up|slow\s+down|warm\s+up|cool\s+down|heat\s+up)\s+(?:the\s+)?(\w+?)(?:\s+(a\s+bit|a\s+little|a\s+lot|slightly|much))?\s*$", t, re.I)
+        if m:
+            comp = {"dim": "dimmer", "brighten": "brighter", "darken": "darker", "speed up": "faster", "slow down": "slower",
+                    "warm up": "warmer", "cool down": "cooler", "heat up": "hotter"}[re.sub(r"\s+", " ", m.group(1).lower())]
+            amt = (m.group(3) + " ") if m.group(3) else ""
+            t = f"make {m.group(2)} {amt}{comp}"
+        # "add 3 enemies to the game with health 30" -> "add 3 game enemies with health 30" (domain given as a place)
+        m = re.match(r"^\s*(\w+)\s+((?:an?|\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+)(.+?)\s+(?:to|in|into|for)\s+the\s+(\w+)(\s+with\b.*)?\s*$", t, re.I)
+        if m and re.fullmatch(r"add|create|make|spawn|build|generate", m.group(1), re.I):
+            try:
+                from . import modules as modreg
+                if modreg.get(m.group(4).lower()):
+                    t = f"{m.group(1)} {m.group(2)}{m.group(4)} {m.group(3)}{m.group(5) or ''}"
+            except Exception:
+                pass
+        # naming: "hero is now called knight" / "hero should be called knight"
+        t = re.sub(r"^\s*(?:the\s+)?(\w+)\s+(?:should\s+be|is\s+now|will\s+be|is)\s+(?:now\s+)?(?:called|named)\s+(\w+)\s*$",
+                   r"rename \1 to \2", t, flags=re.I)
+        # "put / get an esp32 called board (in the project)" -> add
+        if re.match(r"^\s*(?:put|get)\s+(?:an?|the|some)\s+[\w ]+?\s+(?:called|named)\s+\w+", t, re.I):
+            t = re.sub(r"^\s*(?:put|get)\b", "add", t, flags=re.I)
+            t = re.sub(r"\s+(?:in|into|to)\s+the\s+(?:project|system|design)\s*$", "", t, flags=re.I)
+        # colour verbs
+        t = re.sub(rf"^\s*(?:paint|colou?r|turn)\s+(?:the\s+)?(\w+)\s+({self.COLOR_WORDS})\s*$",
+                   r"set color of \1 to \2", t, flags=re.I)
+        # "set hero to fast" -> "make hero fast" (vague adjective, not a number)
+        m = re.match(r"^\s*set\s+(?:the\s+)?(\w+)\s+to\s+(?:((?:very|really|super|extremely|quite|pretty|fairly|somewhat|rather|slightly)\s+))?([a-z]+)\s*$", t, re.I)
+        if m:
+            try:
+                from . import fuzzy
+                if fuzzy.adjective(m.group(3).lower()):
+                    t = f"make {m.group(1)} {(m.group(2) or '')}{m.group(3)}"
+            except Exception:
+                pass
+        return t
+
     def normalize(self, text: str) -> str:
         text = text.translate(_FA_DIGITS).replace("‌", "‌").strip()
         text = text.replace("’", "'").replace("“", '"').replace("”", '"').replace("،", ",").replace("؛", ";")
         text = text.lstrip("﻿")
+        text = self._phrasing(text)         # before the table: learned rules (e.g. "to be" -> nothing) must not eat it
         text = self.table.apply(text)       # reviewed synonyms + meanings learned into the Prolog KB
+        text = self._phrasing(text)
         text = re.sub(r"\beach\s+(?=\d|second|minute|frame|tick|hour)", "every ", text, flags=re.I)
         text = self._english(text)
         # number lists: "position 1, 2, 3" -> "position 1 2 3" (commas would split clauses)
@@ -330,6 +382,7 @@ class RuleParser:
             return [Op("RENAME", target=tgt(who), name=m.group(2))]
         # possessives: "hero's speed should be 9", "the speed of hero is 4"
         m = re.fullmatch(r"(?:(?:set|make|change)\s+)?(?:the\s+)?(\w+)'s\s+(.+?)\s+(?:should\s+be|is|=|becomes|to)\s+(.+)", clause.strip(), re.I) \
+            or re.fullmatch(r"(?:set|make)\s+(?:the\s+)?(\w+)'s\s+([a-z_]\w*)\s+(-?\d[\w.]*)", clause.strip(), re.I) \
             or re.fullmatch(r"(?:(?:set|change|update|make)\s+)?(?:the\s+)?(.+?)\s+of\s+(?:the\s+)?(\w+)\s+(?:should\s+be|is|=|becomes|to)\s+(.+)", clause.strip(), re.I)
         if m:
             if "'s" in clause:
@@ -1490,6 +1543,8 @@ class RewriteTable:
     """Phrase rewrites (synonyms + learned meanings) applied in ONE pass over the words.
     A dictionary keyed by the first word replaces one regex per rule, so thousands of rules stay fast."""
 
+    NAME_MARKERS = frozenset({"called", "named", "name"})
+
     def __init__(self, rules=()):
         self.rules = [r for r in rules if r and r[0]]
         self.index: dict[str, list[tuple[list[str], list[str]]]] = {}
@@ -1513,6 +1568,9 @@ class RewriteTable:
                 j, t = words[k]
                 cands = self.index.get(t.lower())
                 hit = None
+                # a word right after "called / named / name" is a user's name, never a vocabulary word
+                if cands and k > 0 and words[k - 1][1].lower() in self.NAME_MARKERS:
+                    cands = None
                 if cands:
                     for frm, to in cands:
                         n = len(frm)

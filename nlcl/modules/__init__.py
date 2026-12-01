@@ -24,6 +24,11 @@ def load_modules() -> dict[str, DomainModule]:
         m = getattr(mod, "MODULE", None)
         if isinstance(m, DomainModule):
             _REGISTRY[m.name] = m
+    try:                                    # user modules that PASSED their gate (see nlcl/usermod.py)
+        from .. import usermod
+        usermod.load_enabled()
+    except Exception as e:                  # a broken user module must never break NLCL
+        print(f"[nlcl] warning: user modules not loaded: {e}", file=sys.stderr)
     return _REGISTRY
 
 
