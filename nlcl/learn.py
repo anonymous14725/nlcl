@@ -31,6 +31,7 @@ class Example:
     gold: list[str] = field(default_factory=list)   # canonical sentences; [] + valid=False -> must not execute
     valid: bool = True
     intent: str = ""
+    holdout: bool = False            # whole intent never used for training (measures unseen meanings)
 
 
 def load_corpus(path: Path | str | None = None) -> list[Example]:
