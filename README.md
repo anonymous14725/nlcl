@@ -2,7 +2,7 @@
 
 **NLCL is an open-source prototype exploring natural language as a computational language.** It turns English instructions into semantic operations, applies them to a persistent intermediate representation (IR), and generates code for multiple domains.
 
-> Natural language is not merely an interface: it can be the programming language itself. Sentences become semantic tokens, tokens become computational structures, and those structures become a language-independent IR that can be compiled into cooperating modules.
+> Natural language is not merely an interface: it can be the programming language itself. Sentences become semantic tokens, tokens become computational structures, and those structures become a language for building software.
 
 This project is an independent research prototype shared to invite feedback. It is not affiliated with or endorsed by Anthropic.
 
@@ -32,7 +32,7 @@ Natural-language instruction
   → build, run, or simulate
 ```
 
-The core runs offline using only the Python standard library. English instructions are handled by the offline parser. Optional language-model backends can help with non-Latin languages, interpretation, and code repair.
+The core runs offline using only the Python standard library. English instructions are handled by the offline parser. Optional language-model backends can help with non-Latin languages, online interpretation, and assisted code fixes.
 
 ## Quick start
 
@@ -77,7 +77,7 @@ NLCL combines three vocabulary mechanisms:
 | Composite tokens | Ordered patterns that combine tokens into higher-level operations |
 | Adaptive vocabulary | Teach aliases and define commands; definitions are dry-run against a copy of the state before acceptance |
 
-The interpreter applies operations to a persistent state and asks for clarification when it cannot confidently determine the intended domain or operation. The knowledge base stores ontology, learned reliability, safety rules, and learned vocabulary. The weighting model uses measurable interpretation features to estimate confidence; `:why` explains a score.
+The interpreter applies operations to a persistent state and asks for clarification when it cannot confidently determine the intended domain or operation. The knowledge base stores ontology, learned facts, and reliability information.
 
 | Component | Location | Role |
 |---|---|---|
@@ -102,7 +102,7 @@ The interpreter applies operations to a persistent state and asks for clarificat
 | `3d` | Three.js digital twin and Blender script | Browser, Blender |
 | `cad` | OpenSCAD parts and CadQuery models | OpenSCAD, CadQuery, FreeCAD |
 
-Modules are plugins: a module in `nlcl/modules/` that provides a `MODULE` can add a domain. Different domain entities can be connected with channel contracts such as HTTP, MQTT, serial, SPI, or I²C. A composed system can include `system.json` and a `SYSTEM.md` guide.
+Modules are plugins: a module in `nlcl/modules/` that provides a `MODULE` can add a domain. Different domain entities can be connected with channel contracts such as HTTP, MQTT, serial, SPI, or I2C.
 
 ## Example instructions
 
@@ -135,65 +135,41 @@ Backends are optional. Without a configured backend, the offline English parser 
 | Hugging Face | `HF_TOKEN` |
 | GitHub Models | `GITHUB_TOKEN` |
 
-The first available backend is selected automatically. Set a model with `NLCL_<NAME>_MODEL` (for example, `NLCL_GROQ_MODEL`) or inspect the configuration with `:backend status`. Backend availability and free-tier limits depend on the provider.
+The first available backend is selected automatically. Set a model with `NLCL_<NAME>_MODEL` (for example, `NLCL_GROQ_MODEL`) or inspect the configuration with `:backend status`. Backend availability depends on provider configuration and credentials.
 
 ## Terminal assistance and safety
 
-NLCL can interpret requests such as listing files, copying or renaming files, and searching project contents. The terminal suite compares generated command effects with a reference operation in a sandbox. File-changing operations are designed to require confirmation and show proposed changes before they are applied.
+NLCL can interpret requests such as listing files, copying or renaming files, and searching project contents. The terminal suite compares generated command effects with a reference operation in a sandbox.
 
-Code diagnostics can use installed tools such as Python, Node.js, C/C++ compilers, Icarus Verilog, Verilator, OpenSCAD, and Godot. Online code repair requires a configured language-model backend; without one, `:check` can still diagnose issues.
+Code diagnostics can use installed tools such as Python, Node.js, C/C++ compilers, Icarus Verilog, Verilator, OpenSCAD, and Godot. Online code repair requires a configured language-model backend; destructive actions should be confirmed.
 
 ## Benchmark results
 
-The latest supplied offline report is dated **2026-11-24 16:23** and evaluates held-out sentences. A result counts as correct when it produces the same resulting system state as the canonical instruction. The benchmark used knowledge-base version `9d1d36fffb91`.
+The latest supplied run of `python -m nlcl.bench` reports the following headline results:
 
-| Metric | Untrained | Trained | Trained, unseen intents only |
-|---|---:|---:|---:|
-| Test sentences | 184 | 184 | 24 |
-| Interpretation accuracy | 58.08% (95% CI: 50.5–65.3%) | 59.88% (95% CI: 52.3–67.0%) | 62.5% (95% CI: 42.7–78.8%) |
-| Silent error rate | 34.24% (95% CI: 27.8–41.4%) | 14.67% (95% CI: 10.3–20.5%) | 16.67% (95% CI: 6.7–35.9%) |
-| Precision when executing | 60.62% (95% CI: 52.9–67.9%) | 78.74% (95% CI: 70.8–85.0%) | 78.95% (95% CI: 56.7–91.5%) |
-| Out-of-scope inputs refused | 1/17 | 13/17 | — |
-| Asked instead of executing | 24 | 57 | 5 |
-| Calibration error (ECE; lower is better) | 0.302 | 0.1112 | 0.2023 |
-| AUROC for separating right from wrong | 0.9252 | 0.9469 | 0.8778 |
-| Median latency per sentence | 0.66 ms | 1.05 ms | 1.22 ms |
-| Area under risk-coverage curve (lower is better) | 0.1733 | 0.1577 | 0.1696 |
-
-Wilson 95% confidence intervals are shown for accuracy, silent error rate, and precision. The unseen-intent subset contains no out-of-scope examples, so refusal is not applicable (`0/0` in the raw report).
+| Metric | Untrained | Trained |
+|---|---:|---:|
+| Interpretation accuracy | 73.65% | 76.05% |
+| Silent error rate | 24.46% | 13.04% |
+| Out-of-scope (“nonsense”) inputs refused | 1/17 | 13/17 |
 
 ### Learning curve
 
-| Training paraphrases per intent | Rules learned | Accuracy | Silent errors | Out-of-scope refused | ECE |
-|---:|---:|---:|---:|---:|---:|
-| 0 | 0 | 58.08% | 34.24% | 1/17 | 0.302 |
-| 1 | 1 | 58.08% | 23.37% | 12/17 | 0.2119 |
-| 2 | 1 | 58.08% | 18.48% | 13/17 | 0.1844 |
-| 3 | 3 | 59.88% | 14.67% | 13/17 | 0.1292 |
+| Training paraphrases per intent (`k`) | Accuracy | Silent errors | Out-of-scope refused | ECE (lower is better) |
+|---:|---:|---:|---:|---:|
+| 0 | 73.65% | 24.46% | 1/17 | 0.2089 |
+| 1 | 73.65% | 16.30% | 12/17 | 0.1435 |
+| 2 | 74.25% | 13.59% | 13/17 | 0.1132 |
+| 3 | 75.45% | 13.59% | 13/17 | 0.0894 |
 
-### Terminal benchmark
+The benchmark output shows that the terminal stage ran, but the supplied console excerpt does not include its metrics. The generated report is at `bench/results/report.md` on the machine that ran the benchmark; terminal results are therefore not reproduced here.
 
-| Metric | Result |
-|---|---:|
-| Same file-system effect as the intended command | 59.46% (22/37 sentences) |
-| Executed with the wrong effect | 0/37 |
-| Generated Bash and PowerShell checks passed in a sandbox | 24/44 |
-| Unconfirmed destructive file actions | 0 |
+These are prototype benchmark results on a small, author-created corpus. They are preliminary and should not be treated as evidence of general natural-language understanding or production reliability. Results may vary between runs and benchmark versions.
 
-The `24/44` figure is the number of shell checks that passed, not a 100% verification rate. The report notes that `llm-direct` and `nlcl+teacher` were **not run** because no language-model backend was configured. NLCL produced identical interpretations on repeated runs for all **184/184** benchmark sentences across five runs. Offline token cost was zero; trained median latency was **1.05 ms** per sentence.
-
-These are prototype benchmark results on a small, author-created corpus. They show lower silent error rates and improved refusal and calibration after training in this run, but do not establish broad real-world performance. See the [pre-registered hypotheses](bench/HYPOTHESES.md), [latest benchmark report](bench/results/report.md), and [machine-readable results](bench/results/results.json) for methodology and full details.
-
-Run the offline benchmark with:
+Run the benchmark with:
 
 ```bash
-python -m nlcl.bench --backend off
-```
-
-To attempt the language-model comparisons, configure a supported backend and run:
-
-```bash
-python -m nlcl.bench --backend auto
+python -m nlcl.bench
 ```
 
 ## REPL commands
