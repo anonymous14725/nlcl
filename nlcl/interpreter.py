@@ -328,8 +328,15 @@ class Interpreter:
 
     def _op_unset(self, op: Op) -> Outcome:
         e = self._target(op.target)
-        gone = [k for k in op.props if e.props.pop(norm_name(k), None) is not None or True]
+        gone = []
+        for key in op.props:
+            normalized = norm_name(key)
+            if normalized in e.props:
+                del e.props[normalized]
+                gone.append(normalized)
         self.state.focus = e.id
+        if not gone:
+            return Outcome([f"{e.name}: no matching properties to remove"], changed=False)
         return Outcome([f"{e.name}: removed {', '.join(gone)}"], changed=True)
 
     def _op_delete(self, op: Op) -> Outcome:
@@ -632,6 +639,10 @@ class Interpreter:
                         a[k] = q(a[k], assigned=(k == "value" and a["op"] == "set"))
                     except ValueError:
                         pass
+            if a.get("op") == "send" and a.get("to"):
+                t = self.state.resolve(a["to"])
+                if t:
+                    a["to"] = t.name
         if b["on"].startswith("change:"):
             ent, prop = self._split_ref(b["on"][7:])
             if ent is not None:
@@ -640,10 +651,6 @@ class Interpreter:
                 h = self._holder(b["on"][7:], exclude=owner, near=owner)
                 if h is not None:
                     b["on"] = f"change:{h.ident}.{b['on'][7:]}"
-            if a["op"] == "send" and a.get("to"):
-                t = self.state.resolve(a["to"])
-                if t:
-                    a["to"] = t.name
         if b["on"].startswith("input:"):
             key = b["on"].split(":", 1)[1]
             t = self.state.resolve(key.replace("_", " "))
