@@ -58,6 +58,7 @@ Commands:
   :teach <word> <TOKEN>   :forget <word>   :accept (accept proposed vocabulary)
   :why (weights of the last sentence)   :threshold <execute-at> [<ask-below>]   :cd <folder>
   :kb [stats | <prolog query> | export file.pl | forget <words>]   :train   :test
+  :module new|say|show|check|train|test|enable|disable|list|remove   (write your own module in English)
   :backend [status|auto|off|<name>]   :mode rules|hybrid|llm   :quit"""
 
 
@@ -639,6 +640,116 @@ class Session:
             out += ["    " + ln for ln in r.output.splitlines()[-40:]]
         return out
 
+    # ------------------------------------------------------------------ user modules
+    def _reload_modules(self) -> None:
+        self.modules = modreg.load_modules()
+        self.vocab.register_domains(self.modules)
+        self.rules.refresh_modules(self.modules)
+        self.kb.load_modules(self.modules)
+        self.rules.set_synonyms(self.kb.synonyms())
+
+    def _module_command(self, rest: str) -> list[str]:
+        from . import usermod as um
+        parts = rest.split(maxsplit=1)
+        sub, arg = (parts[0].lower() if parts else "list"), (parts[1].strip() if len(parts) > 1 else "")
+        root = um.modules_dir()
+        names = sorted(p.name for p in root.iterdir() if (p / "module.toml").exists()) if root.exists() else []
+
+        def pick(a: str) -> str:
+            n = (a.split() or [""])[0]
+            n = n if n in names else getattr(self, "cur_module", None) or (names[0] if len(names) == 1 else "")
+            if not n:
+                raise um.SpecError("which module? (:module list shows them; :module new NAME creates one)")
+            return n
+        try:
+            if sub == "list":
+                if not names:
+                    return [f"  no user modules in {root}   (create one: :module new valves)"]
+                return [f"  {n:<14}{um.current_status(um.load_spec(n))}" for n in names]
+            if sub == "new":
+                name = arg.split()[0].lower() if arg else ""
+                spec = um.Spec(name=name, title=name.title())
+                errs = [e for e in um.validate(spec)[0] if "no kind yet" not in e]
+                if errs:
+                    return ["  " + e for e in errs]
+                if name in names:
+                    return [f"  module {name} already exists ({um.module_path(name)})"]
+                path = um.save_spec(spec)
+                um.write_status(name, status="draft")
+                self.cur_module = name
+                return [f"  created {path}", "  now describe it, e.g.   :module say a kind called valve with properties pressure and open"]
+            if sub == "say":
+                name = pick("")
+                spec = um.load_spec(name)
+                done = um.say(spec, arg)
+                um.save_spec(spec)
+                um.write_status(name, status="draft")
+                return [f"  {name}: {done}   (saved to {um.module_path(name) / 'module.toml'}; run :module check)"]
+            if sub in ("show", "check", "train", "test", "enable", "disable"):
+                name = pick(arg)
+                spec = um.load_spec(name)
+                if sub == "show":
+                    return [um.current_status(spec).join(["  status: ", ""]), spec.to_toml()]
+                if sub == "check":
+                    errs, warns = um.validate(spec, existing_ok=True)
+                    return [f"  {'ERROR  ' + e}" for e in errs] + [f"  warning {w}" for w in warns] + \
+                           ([] if errs else [f"  {name}: valid ({len(spec.kinds)} kinds, {sum(len(v) for v in spec.kind_synonyms.values())} synonyms, "
+                                            f"{len(spec.outputs)} outputs, {len(spec.tests)} tests)"])
+                if sub == "train":
+                    errs, _ = um.validate(spec, existing_ok=True)
+                    if errs:
+                        return ["  cannot train yet:"] + ["    " + e for e in errs]
+                    kw = dict(re.findall(r"(sentences|epochs|tokenize|dev)=(\d+)", arg))
+                    out: list[str] = []
+                    rep = um.train(spec, um.module_path(name), log=out.append,
+                                   sentences_per_epoch=int(kw.get("sentences", 2000)), max_epochs=int(kw.get("epochs", 12)),
+                                   tokenize=int(kw.get("tokenize", 1_000_000)), dev_sentences=int(kw.get("dev", 1000)),
+                                   early_stop="noearly" not in arg)
+                    if rep.get("error"):
+                        um.write_status(name, status="failed", spec_hash=spec.digest(), enabled=False, reasons=[rep["error"]])
+                        return out + ["  training could not start: " + rep["error"]]
+                    um.write_status(name, status="trained", spec_hash=spec.digest(), enabled=False, train=rep)
+                    return out + [f"  trained: best held-out accuracy {rep['best_dev_accuracy']:.3f}, {rep['learned_rules']} rules learned "
+                                  f"({rep['seconds']}s). Next: :module test"]
+                if sub == "test":
+                    if um.read_status(name).get("status") not in ("trained", "passed", "failed") or um.current_status(spec) == "stale":
+                        return ["  train first (the spec changed or was never trained):  :module train"]
+                    res = um.gate(spec, um.module_path(name))
+                    st = "passed" if res["passed"] else "failed"
+                    um.write_status(name, status=st, spec_hash=spec.digest(), enabled=False, gate=res, reasons=res["reasons"])
+                    c = res["checks"]
+                    lines = [f"  user tests      {c['user_tests']['passed']}/{c['user_tests']['total']}",
+                             f"  held-out        accuracy {c['heldout']['accuracy']:.3f}  silent errors {c['heldout']['silent_error_rate']:.3f}  "
+                             f"({c['heldout']['sentences']} unseen phrasings)",
+                             f"  core benchmark  {c['core_regression']['before']:.4f} -> {c['core_regression']['after']:.4f}",
+                             f"  build check     {'ok' if c['build'] else 'FAILED'}"]
+                    lines += ["  FAILED: " + r for r in res["reasons"]] if not res["passed"] else \
+                             [f"  PASSED. Enable it with :module enable {name}"]
+                    return lines
+                if sub == "enable":
+                    st = um.read_status(name)
+                    if st.get("status") != "passed" or st.get("spec_hash") != spec.digest():
+                        return [f"  {name} cannot be enabled: it has not passed :module test for exactly this spec "
+                                f"(status: {um.current_status(spec)})"]
+                    um.write_status(name, enabled=True)
+                    um.activate(name)
+                    self._reload_modules()
+                    return [f"  {name} enabled: say e.g.  create a {name} {next(iter(spec.kinds))} called x1"]
+                um.write_status(name, enabled=False)
+                um.deactivate(name)
+                self._reload_modules()
+                return [f"  {name} disabled"]
+            if sub == "remove":
+                name = pick(arg)
+                import shutil
+                um.deactivate(name)
+                shutil.rmtree(um.module_path(name), ignore_errors=True)
+                self._reload_modules()
+                return [f"  removed {name}"]
+            return ["  usage: :module new NAME | say <sentence> | show | check | train [sentences=N epochs=N tokenize=N noearly] | test | enable | disable | list | remove NAME"]
+        except um.SpecError as e:
+            return ["  " + ln for ln in str(e).splitlines()]
+
     # ------------------------------------------------------------------ commands
     def command(self, line: str) -> list[str]:
         parts = line[1:].split(maxsplit=2)
@@ -686,6 +797,8 @@ class Session:
             return [f"  system name: {self.state.name}"]
         if cmd == "undo":
             return ["  undone" if self.state.undo() else "  nothing to undo"]
+        if cmd == "module":
+            return self._module_command(line[1 + len(cmd):].strip())
         if cmd == "domains":
             out = []
             for m in self.modules.values():
