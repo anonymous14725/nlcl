@@ -20,6 +20,7 @@ from .interpreter import Interpreter, Outcome, Question
 from .ir import Entity, Op, SystemState, ident
 from . import discover
 from . import shell as shellmod
+from . import oscmd
 from . import weights as wmod
 from .knowledge import Knowledge
 from .parser import RuleParser, apply_rewrites
@@ -59,6 +60,7 @@ Commands:
   :why (weights of the last sentence)   :threshold <execute-at> [<ask-below>]   :cd <folder>
   :kb [stats | <prolog query> | export file.pl | forget <words>]   :train   :test
   :module new|say|show|check|train|test|enable|disable|list|remove   (write your own module in English)
+  :auto status|plan|cycle|bench|rollback|schedule|diagnose   (NLCL improves its own rules, sized to this machine)
   :backend [status|auto|off|<name>]   :mode rules|hybrid|llm   :quit"""
 
 
@@ -194,7 +196,8 @@ class Session:
     # ------------------------------------------------------------------ interpretation + weighting
     def interpret(self, text: str) -> list[Candidate]:
         """All interpretations of a sentence, each with its weight (best first). Executes nothing."""
-        params = self.kb.params()
+        from . import autopilot, usermod
+        params = usermod.params_for(text, autopilot.overlay(self.kb.params()), self.state)
         cands: list[Candidate] = []
         pr = self.rules.parse(text, self.state)
         if pr.ops:
@@ -345,8 +348,7 @@ class Session:
         op = cand.ops[0]
         intent = op.props["intent"]
         out = [f"  [{intent}] weight {cand.score:.2f}",
-               f"    bash:       {shellmod.render(op, 'bash')}",
-               f"    powershell: {shellmod.render(op, 'powershell')}"]
+               *[f"    {oscmd.LABEL[t]:<13}{c}" for t, c in oscmd.render_all(op).items()]]
         safety = (self.kb.shell_intent(intent) or ("read", ""))[0]
         try:
             if safety == "read":
@@ -382,8 +384,7 @@ class Session:
     def _log_shell(self, cand: Candidate) -> None:
         op = cand.ops[0]
         self.state.shell_log.append({"text": cand.text, "props": dict(op.props),
-                                     "bash": shellmod.render(op, "bash"),
-                                     "powershell": shellmod.render(op, "powershell")})
+                                     **oscmd.render_all(op)})
         self.state.history.append(cand.text)
 
     def _via_llm(self, text: str, rule_result=None, followup_of: str | None = None) -> list[str] | None:
@@ -709,8 +710,8 @@ class Session:
                         um.write_status(name, status="failed", spec_hash=spec.digest(), enabled=False, reasons=[rep["error"]])
                         return out + ["  training could not start: " + rep["error"]]
                     um.write_status(name, status="trained", spec_hash=spec.digest(), enabled=False, train=rep)
-                    return out + [f"  trained: best held-out accuracy {rep['best_dev_accuracy']:.3f}, {rep['learned_rules']} rules learned "
-                                  f"({rep['seconds']}s). Next: :module test"]
+                    return out + [f"  trained: best held-out accuracy {rep['best_dev_accuracy']:.3f}, {rep['learned_rules']} rules and "
+                                  f"{rep['learned_params']} weight parameters learned ({rep['seconds']}s). Next: :module test"]
                 if sub == "test":
                     if um.read_status(name).get("status") not in ("trained", "passed", "failed") or um.current_status(spec) == "stale":
                         return ["  train first (the spec changed or was never trained):  :module train"]
@@ -749,6 +750,53 @@ class Session:
             return ["  usage: :module new NAME | say <sentence> | show | check | train [sentences=N epochs=N tokenize=N noearly] | test | enable | disable | list | remove NAME"]
         except um.SpecError as e:
             return ["  " + ln for ln in str(e).splitlines()]
+
+    def _auto_command(self, rest: str) -> list[str]:
+        from . import autopilot as ap
+        parts = rest.split(maxsplit=1)
+        sub, arg = (parts[0].lower() if parts else "status"), (parts[1].strip() if len(parts) > 1 else "")
+        num = lambda key, default: float((re.search(rf"{key}=([\d.]+)", arg) or [None, default])[1])      # noqa: E731
+        try:
+            if sub == "status":
+                st = ap.load_state()
+                h = ap.state_dir() / "history.jsonl"
+                lines = [f"  rules learned: {len(st['rules'])}   switched off: {len(st['quarantine'])}   "
+                         f"weight overlay: {len(st['params'])}   cycles: {len(h.read_text().splitlines()) if h.exists() else 0}"]
+                if h.exists():
+                    last = json.loads(h.read_text().splitlines()[-1])
+                    lines.append(f"  last cycle {last['time']}: core {last['baseline']['core']['accuracy']:.4f} -> "
+                                 f"{last['final']['core']['accuracy']:.4f}, words {last['baseline']['dev']['accuracy']:.4f} -> "
+                                 f"{last['final']['dev']['accuracy']:.4f}, +{last['accepted']} rules")
+                return lines
+            if sub == "plan":
+                hw = ap.probe()
+                pl = ap.make_plan(hw, num("minutes", 20), ap.calibrate(), "force" in arg)
+                return [f"  hardware: {hw.cpus} cpu, {hw.ram_avail_mb}/{hw.ram_total_mb} MB free, load {hw.load1}, disk {hw.disk_free_gb} GB",
+                        f"  plan: {pl.workers} worker(s) at {pl.rate} sentences/s each, {pl.dev_sentences} held-out + {pl.train_sentences} "
+                        f"training sentences in {pl.budget_s}s",
+                        f"  {'ready' if pl.idle else 'would wait'}: {pl.reason}"]
+            if sub == "cycle":
+                out: list[str] = []
+                rec = ap.run_cycle(num("minutes", 20), "force" in arg, log=lambda m: out.append("  " + m))
+                self._reload_modules()
+                return out
+            if sub == "bench":
+                out = []
+                ap.bench_words(int(num("words", 20000)), log=lambda m: out.append("  " + m))
+                return out
+            if sub == "rollback":
+                msg = ap.rollback()
+                self._reload_modules()
+                return ["  " + msg]
+            if sub == "schedule":
+                cmds = ap.schedule_commands(num("every", 24), num("minutes", 20))
+                return ["  run one of these yourself (NLCL does not install anything):"] + \
+                       [f"  [{k}]\n    " + v.replace("\n", "\n    ") for k, v in cmds.items()]
+            if sub == "diagnose":
+                return ["  wrote " + ap.diagnose(run_tests="tests" in arg)]
+            return ["  usage: :auto status | plan | cycle [minutes=N force] | bench [words=N] | rollback | schedule [every=H minutes=M] | diagnose [tests]"]
+        except Exception as e:                                       # noqa: BLE001
+            return [f"  autopilot error: {e}"]
 
     # ------------------------------------------------------------------ commands
     def command(self, line: str) -> list[str]:
@@ -799,6 +847,8 @@ class Session:
             return ["  undone" if self.state.undo() else "  nothing to undo"]
         if cmd == "module":
             return self._module_command(line[1 + len(cmd):].strip())
+        if cmd == "auto":
+            return self._auto_command(line[1 + len(cmd):].strip())
         if cmd == "domains":
             out = []
             for m in self.modules.values():

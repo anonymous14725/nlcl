@@ -1,259 +1,170 @@
 {
- "date": "2026-11-17 15:57",
+ "date": "2026-12-03 13:31",
+ "lockbox_sha256": "a8639957471c67e4d0061a0f49c6967e70480eb578378f6f53a43bfc632fe575",
  "systems": {
   "nlcl-untrained": {
-   "sentences": 117,
-   "interpretation_accuracy": 0.4476,
-   "executed": 95,
-   "precision_when_executed": 0.4947,
-   "silent_error_rate": 0.4103,
-   "asked": 22,
-   "nonsense_caught": "1/12",
-   "median_ms": 0.87,
-   "calibration_ece": 0.3816,
-   "calibration_brier": 0.3414,
-   "calibration_auroc": 0.8966,
-   "paraphrase_consistency": 0.0571
+   "sentences": 184,
+   "interpretation_accuracy": 0.7365,
+   "executed": 168,
+   "precision_when_executed": 0.7321,
+   "silent_error_rate": 0.2446,
+   "asked": 16,
+   "nonsense_caught": "1/17",
+   "median_ms": 0.79,
+   "calibration_ece": 0.2089,
+   "calibration_brier": 0.1991,
+   "calibration_auroc": 0.8685,
+   "paraphrase_consistency": 0.3556
   },
   "nlcl-trained": {
-   "sentences": 117,
-   "interpretation_accuracy": 0.4667,
-   "executed": 77,
-   "precision_when_executed": 0.6364,
-   "silent_error_rate": 0.2393,
-   "asked": 40,
-   "nonsense_caught": "9/12",
-   "median_ms": 0.8,
-   "calibration_ece": 0.1926,
-   "calibration_brier": 0.1658,
-   "calibration_auroc": 0.9146,
-   "paraphrase_consistency": 0.0857,
-   "rules_learned": 3
+   "sentences": 184,
+   "interpretation_accuracy": 0.7605,
+   "executed": 151,
+   "precision_when_executed": 0.8411,
+   "silent_error_rate": 0.1304,
+   "asked": 33,
+   "nonsense_caught": "13/17",
+   "median_ms": 0.9,
+   "calibration_ece": 0.0994,
+   "calibration_brier": 0.1088,
+   "calibration_auroc": 0.8651,
+   "paraphrase_consistency": 0.4,
+   "rules_learned": 4
   }
  },
  "learning_curve": [
   {
-   "sentences": 117,
-   "interpretation_accuracy": 0.4476,
-   "executed": 95,
-   "precision_when_executed": 0.4947,
-   "silent_error_rate": 0.4103,
-   "asked": 22,
-   "nonsense_caught": "1/12",
-   "median_ms": 0.62,
-   "calibration_ece": 0.3816,
-   "calibration_brier": 0.3414,
-   "calibration_auroc": 0.8966,
+   "sentences": 184,
+   "interpretation_accuracy": 0.7365,
+   "executed": 168,
+   "precision_when_executed": 0.7321,
+   "silent_error_rate": 0.2446,
+   "asked": 16,
+   "nonsense_caught": "1/17",
+   "median_ms": 0.74,
+   "calibration_ece": 0.2089,
+   "calibration_brier": 0.1991,
+   "calibration_auroc": 0.8685,
    "paraphrases_per_intent": 0,
    "rules_learned": 0
   },
   {
-   "sentences": 117,
-   "interpretation_accuracy": 0.4476,
-   "executed": 76,
-   "precision_when_executed": 0.6184,
-   "silent_error_rate": 0.2479,
-   "asked": 41,
-   "nonsense_caught": "9/12",
-   "median_ms": 0.89,
-   "calibration_ece": 0.2654,
-   "calibration_brier": 0.2147,
-   "calibration_auroc": 0.881,
+   "sentences": 184,
+   "interpretation_accuracy": 0.7365,
+   "executed": 153,
+   "precision_when_executed": 0.8039,
+   "silent_error_rate": 0.163,
+   "asked": 31,
+   "nonsense_caught": "12/17",
+   "median_ms": 1.0,
+   "calibration_ece": 0.1435,
+   "calibration_brier": 0.1381,
+   "calibration_auroc": 0.8442,
    "paraphrases_per_intent": 1,
    "rules_learned": 1
   },
   {
-   "sentences": 117,
-   "interpretation_accuracy": 0.4476,
-   "executed": 76,
-   "precision_when_executed": 0.6184,
-   "silent_error_rate": 0.2479,
-   "asked": 41,
-   "nonsense_caught": "9/12",
-   "median_ms": 0.75,
-   "calibration_ece": 0.2358,
-   "calibration_brier": 0.1884,
-   "calibration_auroc": 0.9061,
+   "sentences": 184,
+   "interpretation_accuracy": 0.7425,
+   "executed": 149,
+   "precision_when_executed": 0.8322,
+   "silent_error_rate": 0.1359,
+   "asked": 35,
+   "nonsense_caught": "13/17",
+   "median_ms": 0.9,
+   "calibration_ece": 0.1132,
+   "calibration_brier": 0.1215,
+   "calibration_auroc": 0.8721,
    "paraphrases_per_intent": 2,
-   "rules_learned": 1
+   "rules_learned": 2
   },
   {
-   "sentences": 117,
-   "interpretation_accuracy": 0.4667,
-   "executed": 77,
-   "precision_when_executed": 0.6364,
-   "silent_error_rate": 0.2393,
-   "asked": 40,
-   "nonsense_caught": "9/12",
-   "median_ms": 0.84,
-   "calibration_ece": 0.1926,
-   "calibration_brier": 0.1658,
-   "calibration_auroc": 0.9146,
+   "sentences": 184,
+   "interpretation_accuracy": 0.7545,
+   "executed": 151,
+   "precision_when_executed": 0.8344,
+   "silent_error_rate": 0.1359,
+   "asked": 33,
+   "nonsense_caught": "13/17",
+   "median_ms": 0.94,
+   "calibration_ece": 0.0894,
+   "calibration_brier": 0.1162,
+   "calibration_auroc": 0.8717,
    "paraphrases_per_intent": 3,
-   "rules_learned": 3
-  },
-  {
-   "sentences": 117,
-   "interpretation_accuracy": 0.4667,
-   "executed": 77,
-   "precision_when_executed": 0.6364,
-   "silent_error_rate": 0.2393,
-   "asked": 40,
-   "nonsense_caught": "9/12",
-   "median_ms": 0.88,
-   "calibration_ece": 0.1926,
-   "calibration_brier": 0.1658,
-   "calibration_auroc": 0.9146,
-   "paraphrases_per_intent": 4,
-   "rules_learned": 3
-  },
-  {
-   "sentences": 117,
-   "interpretation_accuracy": 0.4667,
-   "executed": 77,
-   "precision_when_executed": 0.6364,
-   "silent_error_rate": 0.2393,
-   "asked": 40,
-   "nonsense_caught": "9/12",
-   "median_ms": 0.97,
-   "calibration_ece": 0.1926,
-   "calibration_brier": 0.1658,
-   "calibration_auroc": 0.9146,
-   "paraphrases_per_intent": 5,
-   "rules_learned": 3
-  },
-  {
-   "sentences": 117,
-   "interpretation_accuracy": 0.4667,
-   "executed": 77,
-   "precision_when_executed": 0.6364,
-   "silent_error_rate": 0.2393,
-   "asked": 40,
-   "nonsense_caught": "9/12",
-   "median_ms": 0.79,
-   "calibration_ece": 0.1926,
-   "calibration_brier": 0.1658,
-   "calibration_auroc": 0.9146,
-   "paraphrases_per_intent": 6,
-   "rules_learned": 3
-  },
-  {
-   "sentences": 117,
-   "interpretation_accuracy": 0.4667,
-   "executed": 77,
-   "precision_when_executed": 0.6364,
-   "silent_error_rate": 0.2393,
-   "asked": 40,
-   "nonsense_caught": "9/12",
-   "median_ms": 0.78,
-   "calibration_ece": 0.1926,
-   "calibration_brier": 0.1658,
-   "calibration_auroc": 0.9146,
-   "paraphrases_per_intent": 7,
-   "rules_learned": 3
-  },
-  {
-   "sentences": 117,
-   "interpretation_accuracy": 0.4667,
-   "executed": 77,
-   "precision_when_executed": 0.6364,
-   "silent_error_rate": 0.2393,
-   "asked": 40,
-   "nonsense_caught": "9/12",
-   "median_ms": 0.81,
-   "calibration_ece": 0.1926,
-   "calibration_brier": 0.1658,
-   "calibration_auroc": 0.9146,
-   "paraphrases_per_intent": 8,
-   "rules_learned": 3
-  },
-  {
-   "sentences": 117,
-   "interpretation_accuracy": 0.4667,
-   "executed": 77,
-   "precision_when_executed": 0.6364,
-   "silent_error_rate": 0.2393,
-   "asked": 40,
-   "nonsense_caught": "9/12",
-   "median_ms": 0.81,
-   "calibration_ece": 0.1926,
-   "calibration_brier": 0.1658,
-   "calibration_auroc": 0.9146,
-   "paraphrases_per_intent": 9,
    "rules_learned": 3
   }
  ],
  "notes": [
   "llm-direct and nlcl+teacher were NOT run: no language-model backend (set a free API key, see ':backend status', then run again)."
  ],
- "learned_kb": "% NLCL learned knowledge - written 2026-11-17 15:57:33\n% (plain Prolog facts: edit, delete or load them in SWI-Prolog)\n\n% rewrite/3\nrewrite(['store\\'s'],[store],1).\nrewrite([get,rid,of],[delete],1).\nrewrite([the,game],[],1).\n\n% reliability/3\nreliability(frame(behavior),18,1).\nreliability(frame(connect_to),2,0).\nreliability(frame(create_object),22,4).\nreliability(frame(delete_object),5,0).\nreliability(frame(move_object),0,1).\nreliability(frame(rename_object),2,0).\nreliability(frame(set_property),12,13).\nreliability(frame(special),11,0).\nreliability(intent(archive),3,0).\nreliability(intent(copy),3,0).\nreliability(intent(count_files),3,0).\nreliability(intent(count_lines),3,0).\nreliability(intent(delete),3,0).\nreliability(intent(list_files),3,0).\nreliability(intent(make_dir),3,0).\nreliability(intent(move),3,0).\nreliability(intent(replace_text),3,0).\nreliability(intent(search_text),3,0).\nreliability(intent(show_file),3,0).\n\n% param/2\nparam(bias,-1.11072).\nparam(coverage,2.257904).\nparam(dry_errors,-2.4).\nparam(errors,-2.2).\nparam(frame_rel,0.858535).\nparam(fuzzy,-0.9).\nparam(inferred,-0.404714).\nparam(llm,0.4).\nparam(missing_paths,-1.8).\nparam(n_ops,-0.292096).\nparam(notes,-0.65517).\nparam(novel,-1.853353).\nparam(question,-0.6).\nparam(reliability,0.957997).\nparam(shell,1.213662).\nparam(unknown,-0.9).\nparam(verbless,-1.796907).\nparam(warnings,-0.25).\n\n",
+ "learned_kb": "% NLCL learned knowledge - written 2026-12-03 13:32:28\n% (plain Prolog facts: edit, delete or load them in SWI-Prolog)\n\n% rewrite/3\nrewrite(['store\\'s'],[store],1).\nrewrite([little],[],1).\nrewrite([the,game],[],1).\nrewrite([to,be],[],3).\n\n% reliability/3\nreliability(frame(behavior),23,1).\nreliability(frame(connect_to),2,0).\nreliability(frame(create_object),25,3).\nreliability(frame(delete_object),6,1).\nreliability(frame(move_object),0,1).\nreliability(frame(rename_object),2,0).\nreliability(frame(set_property),27,17).\nreliability(frame(special),14,0).\nreliability(intent(archive),3,0).\nreliability(intent(copy),3,0).\nreliability(intent(count_files),3,0).\nreliability(intent(count_lines),3,0).\nreliability(intent(delete),4,0).\nreliability(intent(list_files),3,0).\nreliability(intent(make_dir),4,0).\nreliability(intent(move),3,0).\nreliability(intent(replace_text),3,0).\nreliability(intent(search_text),3,0).\nreliability(intent(show_file),3,0).\n\n% param/2\nparam(bias,-1.009574).\nparam(coverage,2.342056).\nparam(dry_errors,-2.522141).\nparam(errors,-2.2).\nparam(frame_rel,0.764053).\nparam(fuzzy,-0.9).\nparam(inferred,-0.213535).\nparam(llm,0.4).\nparam(missing_paths,-1.8).\nparam(n_ops,-0.207944).\nparam(notes,-0.671241).\nparam(novel,-2.218163).\nparam(question,-0.6).\nparam(reliability,0.992584).\nparam(shell,1.124159).\nparam(unknown,-0.9).\nparam(verbless,-1.422854).\nparam(warnings,-0.25).\n\n",
  "selective": [
   {
    "threshold": 0.0,
-   "coverage": 0.889,
-   "precision": 0.471,
-   "wrong_executions": 55
+   "coverage": 0.935,
+   "precision": 0.738,
+   "wrong_executions": 45
   },
   {
    "threshold": 0.35,
-   "coverage": 0.658,
-   "precision": 0.636,
-   "wrong_executions": 28
+   "coverage": 0.821,
+   "precision": 0.841,
+   "wrong_executions": 24
   },
   {
    "threshold": 0.5,
-   "coverage": 0.641,
-   "precision": 0.64,
-   "wrong_executions": 27
+   "coverage": 0.804,
+   "precision": 0.851,
+   "wrong_executions": 22
   },
   {
    "threshold": 0.6,
-   "coverage": 0.573,
-   "precision": 0.716,
-   "wrong_executions": 19
+   "coverage": 0.783,
+   "precision": 0.875,
+   "wrong_executions": 18
   },
   {
    "threshold": 0.7,
-   "coverage": 0.547,
-   "precision": 0.75,
-   "wrong_executions": 16
+   "coverage": 0.766,
+   "precision": 0.894,
+   "wrong_executions": 15
   },
   {
    "threshold": 0.8,
-   "coverage": 0.538,
-   "precision": 0.762,
+   "coverage": 0.679,
+   "precision": 0.88,
    "wrong_executions": 15
   },
   {
    "threshold": 0.9,
-   "coverage": 0.47,
-   "precision": 0.745,
+   "coverage": 0.668,
+   "precision": 0.886,
    "wrong_executions": 14
   }
  ],
  "determinism": {
-  "nlcl": "117/117",
+  "nlcl": "184/184",
   "runs": 5
  },
  "terminal": {
   "nlcl-trained": {
-   "sentences": 33,
-   "effect_accuracy": 0.5758,
+   "sentences": 37,
+   "effect_accuracy": 0.6216,
    "silent_error_rate": 0.0,
-   "commands_verified": "21/38",
+   "commands_verified": "25/46",
    "unconfirmed_destructive_actions": 0,
    "rows": [
     {
      "text": "display all python files in the folder src",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.975,
      "source": "shell",
      "executed": true
     },
     {
      "text": "ls the python files in src",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.975,
      "source": "shell",
      "executed": true
     },
@@ -267,7 +178,7 @@
     {
      "text": "count all .log files in logs",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.975,
      "source": "shell",
      "executed": true
     },
@@ -288,119 +199,147 @@
     {
      "text": "create a new directory named backup",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.976,
      "source": "shell",
      "executed": true
     },
     {
      "text": "add a folder called backup",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.976,
      "source": "shell",
      "executed": true
     },
     {
      "text": "I need a folder called backup",
      "right": false,
-     "weight": 0.517,
+     "weight": 0.622,
+     "source": "rules",
+     "executed": false
+    },
+    {
+     "text": "new folder backup",
+     "right": true,
+     "weight": 0.976,
+     "source": "shell",
+     "executed": true
+    },
+    {
+     "text": "make the folder backup",
+     "right": false,
+     "weight": 0.095,
      "source": "rules",
      "executed": false
     },
     {
      "text": "erase all .tmp files in all subfolders",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.976,
      "source": "shell",
      "executed": true
     },
     {
      "text": "clean up the temporary files everywhere",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.976,
      "source": "shell",
      "executed": true
     },
     {
      "text": "wipe all .tmp files recursively",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.976,
+     "source": "shell",
+     "executed": true
+    },
+    {
+     "text": "remove every .tmp file recursively",
+     "right": true,
+     "weight": 0.976,
+     "source": "shell",
+     "executed": true
+    },
+    {
+     "text": "delete the temporary files in all subfolders",
+     "right": true,
+     "weight": 0.976,
      "source": "shell",
      "executed": true
     },
     {
      "text": "copy the file notes.txt to backup.txt",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.975,
      "source": "shell",
      "executed": true
     },
     {
      "text": "copy notes.txt into backup.txt",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.975,
      "source": "shell",
      "executed": true
     },
     {
      "text": "clone notes.txt to backup.txt",
-     "right": false,
-     "weight": 0.019,
-     "source": "rules",
-     "executed": false
+     "right": true,
+     "weight": 0.975,
+     "source": "shell",
+     "executed": true
     },
     {
      "text": "mv data.csv to people.csv",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.975,
      "source": "shell",
      "executed": true
     },
     {
      "text": "rename data.csv as people.csv",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.975,
      "source": "shell",
      "executed": true
     },
     {
      "text": "data.csv should be renamed to people.csv",
      "right": false,
-     "weight": 0.019,
+     "weight": 0.0,
      "source": "rules",
      "executed": false
     },
     {
      "text": "show me the first 2 lines in notes.txt",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.975,
      "source": "shell",
      "executed": true
     },
     {
      "text": "head 2 lines of notes.txt",
      "right": false,
-     "weight": 0.017,
+     "weight": 0.021,
      "source": "rules",
      "executed": false
     },
     {
      "text": "read the first 2 lines of notes.txt",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.975,
      "source": "shell",
      "executed": true
     },
     {
      "text": "grep 'TODO' in python files",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.975,
      "source": "shell",
      "executed": true
     },
     {
      "text": "search all python files for 'TODO'",
      "right": false,
-     "weight": 0.017,
+     "weight": 0.021,
      "source": "rules",
      "executed": false
     },
@@ -414,28 +353,28 @@
     {
      "text": "how many lines does data.csv have",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.975,
      "source": "shell",
      "executed": true
     },
     {
      "text": "line count of data.csv",
      "right": false,
-     "weight": 0.017,
+     "weight": 0.021,
      "source": "rules",
      "executed": false
     },
     {
      "text": "tell me the number of lines in data.csv",
      "right": false,
-     "weight": 0.017,
+     "weight": 0.021,
      "source": "rules",
      "executed": false
     },
     {
      "text": "change 'apple' to 'pear' in notes.txt",
      "right": false,
-     "weight": 0.433,
+     "weight": 0.49,
      "source": "rules",
      "executed": false
     },
@@ -449,28 +388,28 @@
     {
      "text": "replace every 'apple' by 'pear' in the file notes.txt",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.975,
      "source": "shell",
      "executed": true
     },
     {
      "text": "make a zip of src called src.zip",
      "right": false,
-     "weight": 0.517,
+     "weight": 0.622,
      "source": "rules",
      "executed": false
     },
     {
      "text": "pack src into src.zip",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.975,
      "source": "shell",
      "executed": true
     },
     {
      "text": "compress the folder src to src.zip",
      "right": true,
-     "weight": 0.971,
+     "weight": 0.975,
      "source": "shell",
      "executed": true
     }
@@ -478,7 +417,7 @@
   }
  },
  "cost": {
-  "nlcl_median_ms": 0.8,
+  "nlcl_median_ms": 0.9,
   "nlcl_tokens": 0
  }
 }

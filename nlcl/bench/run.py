@@ -236,8 +236,10 @@ def run_bench(out: Path, backend_name: str | None = "off", quick: bool = False, 
     from ..llm import autodetect
     out.mkdir(parents=True, exist_ok=True)
     examples = load_corpus()
+    from .lockbox import check as lockbox_check
+    digest = lockbox_check(examples, log=log)     # refuses to report on an edited test split
     fs = _fixture()
-    results: dict = {"date": time.strftime("%Y-%m-%d %H:%M"), "systems": {}, "learning_curve": [], "notes": []}
+    results: dict = {"date": time.strftime("%Y-%m-%d %H:%M"), "lockbox_sha256": digest, "systems": {}, "learning_curve": [], "notes": []}
     test = [e for e in examples if e.split == "test"]
 
     log("== fidelity: untrained")
@@ -370,6 +372,8 @@ def report(r: dict) -> str:
             ("weight separates right/wrong (AUROC)", "calibration_auroc"),
             ("median latency per sentence (ms)", "median_ms")]
     L = [f"# NLCL benchmark report ({r['date']})", "",
+         f"Test split locked (sha256 `{r.get('lockbox_sha256', 'n/a')[:12]}`.., see bench/lockbox.txt); "
+         "the autopilot gates on development data only and cannot read this split.", "",
          "Held-out sentences only (never used for training). Correct = same resulting system state as the canonical "
          "sentence. Pre-registered hypotheses: `bench/HYPOTHESES.md`.", ""]
     for n in r.get("notes", []):
@@ -415,7 +419,13 @@ def main(argv=None) -> int:
     ap.add_argument("--backend", default="off", help="off | auto | groq | gemini | ... (for llm-direct and nlcl+teacher)")
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--sample", type=int, default=0, help="score language-model systems on N held-out sentences")
+    ap.add_argument("lockbox", nargs="?", help="'lockbox' (python -m nlcl.bench lockbox): (re)pin the test-split digest")
     a = ap.parse_args(argv)
+    if a.lockbox == "lockbox":
+        from .lockbox import pin
+        d = pin()
+        print(f"pinned test-split digest: {d}")
+        return 0
     res = run_bench(Path(a.out), a.backend, a.quick, sample_n=a.sample)
     print(f"\nreport: {Path(a.out) / 'report.md'}")
     for name, m in res["systems"].items():

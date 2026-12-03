@@ -107,6 +107,12 @@ class ShellParser:
                 slots = {k: v for k, v in slots.items() if v is not None}
                 op = Op("SHELL", props={"intent": intent, **slots})
                 return op, {"frame": pid, "slots": len(slots)}
+        # grammar graph: a novel creation verb in front of a folder/file noun
+        # ("produce a folder called logs") is read as the make/create verb
+        from . import grammar
+        canon = grammar.shell(t)
+        if canon and canon != t:
+            return self.parse(canon)
         return None
 
     # ---- frames ---------------------------------------------------------------
@@ -256,11 +262,16 @@ class ShellParser:
         if m and _looks_like_path(m.group("path")):
             return "sort_lines", {"path": _unq(m.group("path"))}
 
+    def _os(self, t):
+        from . import oscmd
+        return oscmd.parse_os(t)
+
     FRAMES = [("current_dir", _current), ("count_files", _count_files), ("count_lines", _count_lines),
               ("find_large", _large), ("disk_usage", _du), ("make_dir", _make_dir), ("make_file", _make_file),
               ("append_text", _append), ("replace_text", _replace), ("search_text", _search),
               ("copy_move", _copy_move), ("archive", _archive), ("sort_lines", _sort), ("delete", _delete),
-              ("show_file", _show), ("list_files", _list)]
+              ("show_file", _show), ("list_files", _list),
+              ("os", _os)]
 
 
 def _join(d: str | None, p: str | None) -> str | None:
@@ -308,6 +319,15 @@ def execute(op: Op, root: Path, kb=None) -> str:
     root = Path(root)
     s = op.props
     intent = s["intent"]
+    from . import oscmd
+    if intent in oscmd.CATALOG:
+        for key in ("path", "src", "dst", "dir"):
+            if s.get(key) and not _inside(root, root / s[key]):
+                raise ShellError(f"refused: '{s[key]}' is outside the working folder")
+        try:
+            return oscmd.run_intent(op, root)
+        except oscmd.OsError as e:
+            raise ShellError(str(e)) from e
     if kb is not None:
         # the folder a pattern is searched in ("delete *.tmp in .") is not itself removed
         for key in ("path", "src"):
@@ -442,7 +462,17 @@ def _sed_escape(s: str) -> str:
 
 
 def render(op: Op, shell: str = "bash") -> str:
-    """The command a person would type, for bash (Linux/macOS/Git Bash) or PowerShell (Windows)."""
+    """The command a person would type: powershell, cmd, bash (Linux), zsh (macOS) or sh (POSIX)."""
+    from . import oscmd
+    if shell == "bash" and op.props["intent"] not in oscmd.CATALOG:
+        return _render_fs(op, "bash")
+    if shell == "powershell" and op.props["intent"] not in oscmd.CATALOG:
+        return _render_fs(op, "powershell")
+    return oscmd.render(op, shell)
+
+
+def _render_fs(op: Op, shell: str = "bash") -> str:
+    """File-system intents for bash (Linux/macOS/Git Bash) or PowerShell (Windows)."""
     s, intent = op.props, op.props["intent"]
     sh = shell == "bash"
     q = q_sh if sh else q_ps
@@ -616,8 +646,10 @@ def sandbox(op: Op, root: Path, kb=None) -> tuple[str, Diff]:
 
 
 def shell_available(shell: str) -> str | None:
-    if shell == "bash":
-        return shutil.which("bash")
+    if shell in ("bash", "sh", "zsh"):
+        return shutil.which(shell)
+    if shell == "cmd":
+        return shutil.which("cmd") if os.name == "nt" else None
     return shutil.which("powershell") or shutil.which("pwsh")
 
 
@@ -626,8 +658,10 @@ def run_rendered(op: Op, root: Path, shell: str, timeout: int = 60) -> tuple[int
     exe = shell_available(shell)
     if not exe:
         raise ShellError(f"{shell} is not installed")
-    if shell == "bash":
+    if shell in ("bash", "sh", "zsh"):
         args = [exe, "-c", cmd]
+    elif shell == "cmd":
+        args = [exe, "/c", cmd]
     else:
         args = [exe, "-NoProfile", "-NonInteractive", "-Command",
                 "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; " + cmd]
@@ -661,7 +695,7 @@ def _norm_out(intent: str, out: str, root: Path) -> list[str]:
 def crosscheck(op: Op, root: Path, shell: str) -> tuple[bool, str]:
     """Verify that the rendered shell command has exactly the effect of the reference implementation."""
     intent = op.props["intent"]
-    if intent == "archive" and shell == "bash" and not shutil.which("zip"):
+    if intent == "archive" and shell in ("bash", "sh", "zsh") and not shutil.which("zip"):
         return True, "skipped (zip not installed)"
     if intent == "current_dir":
         return True, "skipped (prints a location)"

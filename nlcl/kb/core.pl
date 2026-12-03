@@ -58,6 +58,34 @@ shell_intent(archive,      create,  'pack files into a zip archive').
 shell_intent(move,         modify,  'move or rename files').
 shell_intent(replace_text, modify,  'replace text inside a file').
 shell_intent(delete,       destroy, 'delete files or folders').
+% operating-system intents (nlcl/oscmd.py): processes, services and downloads are previewed, never run by NLCL
+shell_intent(whoami,          read,    'show the current user').
+shell_intent(hostname,        read,    'show the computer name').
+shell_intent(os_version,      read,    'show the operating system version').
+shell_intent(uptime,          read,    'show how long the machine has been running').
+shell_intent(date_time,       read,    'show the current date and time').
+shell_intent(env_get,         read,    'print an environment variable').
+shell_intent(path_show,       read,    'show the program search path').
+shell_intent(disk_free,       read,    'show free disk space').
+shell_intent(memory_usage,    read,    'show memory usage').
+shell_intent(cpu_info,        read,    'show the processor and core count').
+shell_intent(list_processes,  read,    'list the busiest processes').
+shell_intent(find_process,    read,    'find a running process by name').
+shell_intent(ping,            read,    'check that a host answers').
+shell_intent(dns_lookup,      read,    'look up the address of a host name').
+shell_intent(show_ip,         read,    'show this machine IP addresses').
+shell_intent(listening_ports, read,    'show listening ports').
+shell_intent(service_status,  read,    'show the status of a service').
+shell_intent(unique_lines,    read,    'print the distinct lines of a file').
+shell_intent(word_count,      read,    'count the words of a file').
+shell_intent(extract,         create,  'unpack a zip or tar archive').
+shell_intent(env_set,         modify,  'set an environment variable (script / session only)').
+shell_intent(download,        modify,  'download a file from the web').
+shell_intent(make_executable, modify,  'make a file executable').
+shell_intent(kill_process,    destroy, 'stop a process by name or id').
+shell_intent(service_start,   destroy, 'start a service').
+shell_intent(service_stop,    destroy, 'stop a service').
+shell_intent(service_restart, destroy, 'restart a service').
 
 changes_files(I) :- shell_intent(I, S, _), S \== read.
 needs_confirmation(I) :- shell_intent(I, S, _), memberchk(S, [modify, destroy]).

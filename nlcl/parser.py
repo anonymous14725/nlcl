@@ -131,6 +131,20 @@ class RuleParser:
                 continue
             special = self._special(clause, toks, state)
             if special is not None:
+                ops = special
+                # grammar-graph fallback: a "special" reading whose SET keys are
+                # grammar glue ("health_wants", "speed_needs") is re-read through
+                # the rule graph like any other doubtful clause
+                from . import grammar
+                if grammar.ENABLED and self._wordish_props(ops, state):
+                    gops, gframe, gtoks, _gunk = self._grammar_read(clause, state, prev_frame, _depth)
+                    if gops is not None:
+                        ops, frame, toks = gops, gframe, gtoks
+                        res.clauses.append((clause, frame, toks))
+                if ops is not special:
+                    res.ops.extend(ops)
+                    prev_frame = "SET_PROPERTY" if ops and ops[-1].action == "SET" else prev_frame
+                    continue
                 res.clauses.append((clause, "SPECIAL", toks))
                 res.ops.extend(special)
                 prev_frame = "SET_PROPERTY" if special and special[-1].action == "SET" else prev_frame
@@ -139,34 +153,105 @@ class RuleParser:
                 res.clauses.append((clause, "DELETE_OBJECT", toks))
                 res.ops.append(Op("DELETE", target=_strip_articles(clause)))
                 continue
+            frame = None
+            frame_err = None
             try:
                 frame = self._frame(clause, toks, prev_frame)
             except ValueError as e:
-                res.clauses.append((clause, None, toks))
-                res.errors.append(str(e))
-                res.confident = False
-                continue
+                frame_err = str(e)
             res.clauses.append((clause, frame, toks))
-            try:
-                if frame == "SET_PROPERTY" and prev_frame == "CREATE_OBJECT" and self.vocab.compose(toks) is None \
-                        and res.ops and res.ops[-1].action == "CREATE":
-                    # "... with value 1 and label 'Step'": the tail belongs to the entity being created
-                    more = self.extract_props(_join(toks))
-                    if more:
-                        res.ops[-1].props.update(more)
-                        continue
-                ops, unknown = self._clause_ops(frame, clause, toks, state, _depth)
-            except ValueError as e:
-                res.errors.append(str(e))
+            ops: list[Op] | None = None
+            unknown: list[str] = []
+            tail_merged = False
+            if frame is not None:
+                try:
+                    if frame == "SET_PROPERTY" and prev_frame == "CREATE_OBJECT" and self.vocab.compose(toks) is None \
+                            and res.ops and res.ops[-1].action == "CREATE":
+                        # "... with value 1 and label 'Step'": the tail belongs to the entity being created
+                        more = self.extract_props(_join(toks))
+                        if more:
+                            res.ops[-1].props.update(more)
+                            tail_merged = True
+                    if not tail_merged:
+                        ops, unknown = self._clause_ops(frame, clause, toks, state, _depth)
+                except ValueError as e:
+                    frame_err = frame_err or str(e)
+                    ops = None
+            # grammar-graph fallback (nlcl/grammar.py): when the frames produced no
+            # clean reading - an error, no ops, or SET keys that are not properties but
+            # grammar-class glue ("wants", "health_wants", "boost_health_by") - re-read
+            # the clause through the vocabulary + rule graph as a canonical phrasing.
+            from . import grammar
+            if grammar.ENABLED and (ops is None and not tail_merged or self._wordish_props(ops, state)):
+                gops, gframe, gtoks, gunknown = self._grammar_read(clause, state, prev_frame, _depth)
+                if gops is not None:
+                    if ops is None:
+                        frame_err = None
+                    res.clauses[-1] = (clause, gframe, gtoks)
+                    ops, unknown, frame, toks = gops, gunknown, gframe, gtoks
+            if ops is None and not tail_merged:
+                if frame_err is not None:
+                    res.errors.append(frame_err)
                 res.confident = False
                 continue
-            res.ops.extend(ops)
-            res.unknown.extend(unknown)
-            if frame:
-                prev_frame = frame
+            if ops is not None:
+                res.ops.extend(ops)
+                res.unknown.extend(unknown)
+                if frame:
+                    prev_frame = frame
         if res.unknown or res.errors or not res.ops:
             res.confident = False
         return res
+
+    # ================================================================ grammar-graph fallback
+    def _wordish_props(self, ops: list[Op] | None, state: SystemState) -> bool:
+        """A SET op whose keys are not properties but grammar-class glue
+        ("wants", "health_wants", "boost_health_by") is the classic silent
+        mis-parse: the pattern layer *succeeded* reading the wrong thing."""
+        from . import grammar
+        from .weights import known_props
+        if not ops:
+            return False
+        valid = set(known_props())
+        for e in state.entities.values():
+            valid |= set(e.props)
+        for op in ops:
+            if op.action != "SET":
+                continue
+            for k, v in (op.props or {}).items():
+                if k.startswith("__"):
+                    continue
+                if grammar.modal_value(v):
+                    return True
+                if k not in valid and grammar.wordish_key(k):
+                    return True
+        return False
+
+    def _grammar_read(self, clause: str, state: SystemState, prev_frame: str | None, depth: int):
+        """Walk the rule graph: doubtful clause -> canonical phrasing -> ops.
+
+        Returns (ops, frame, tokens, unknown) or (None, None, None, None) when
+        the graph has no valid path; the original reading then stands."""
+        from . import grammar
+        canon = grammar.rewrite(clause, state)
+        if not canon or canon.strip() == clause.strip():
+            return None, None, None, None
+        toks = self.vocab.tokenize(canon)
+        if not toks:
+            return None, None, None, None
+        special = self._special(canon, toks, state)
+        if special is not None:
+            if self._wordish_props(special, state):
+                return None, None, None, None
+            return special, "SPECIAL", toks, []
+        try:
+            frame = self._frame(canon, toks, prev_frame)
+            ops, unknown = self._clause_ops(frame, canon, toks, state, depth)
+        except ValueError:
+            return None, None, None, None
+        if self._wordish_props(ops, state):
+            return None, None, None, None
+        return ops, frame, toks, unknown
 
     # ================================================================ helpers
     COLOR_WORDS = r"(?:red|green|blue|yellow|black|white|orange|purple|pink|gr[ae]y|brown|cyan|magenta|gold|silver)"
@@ -1283,6 +1368,10 @@ class RuleParser:
         s = " " + s.lower().strip() + " "
         s = re.sub(r"(\w+)'s\s+(\w+)", r"\1.\2", s)
         s = re.sub(r"\b(\w+)\s+of\s+(?:the\s+)?(\w+)\b", r"\2.\1", s)
+        # grammar graph: a motion verb between a property and a comparator is glue
+        # ("health falls under 2"), never a compound property ("health_falls < 2")
+        from . import grammar
+        s = grammar.cond_motion(s)
         s = self._fuzzy_cond(s)
         # "x is between 20 and 80"
         s = re.sub(r"([\w.]+)\s+(?:is\s+)?between\s+(-?[\d.]+)\s+and\s+(-?[\d.]+)",
@@ -1296,8 +1385,8 @@ class RuleParser:
             (r"\bis\s+(?:greater|more|bigger|higher)\s+than\s+or\s+equal\s+to\b", ">="),
             (r"\bis\s+(?:less|smaller|lower)\s+than\s+or\s+equal\s+to\b", "<="),
             (r"\b(?:is\s+)?at\s+least\b", ">="), (r"\b(?:is\s+)?at\s+most\b", "<="),
-            (r"\b(?:is\s+)?(?:greater|more|bigger|higher)\s+than\b|\b(?:is\s+)?(?:above|over)\b|\bexceeds\b|\brises\s+above\b|\bgoes\s+above\b", ">"),
-            (r"\b(?:is\s+)?(?:less|smaller|lower)\s+than\b|\b(?:is\s+)?(?:below|under)\b|\b(?:drops|falls|goes)\s+below\b", "<"),
+            (r"\b(?:is\s+)?(?:greater|more|bigger|higher)\s+than\b|\b(?:is\s+)?(?:above|over)\b|\bexceeds\b|\b(?:rises?|rose|risen|goes?|went)\s+above\b", ">"),
+            (r"\b(?:is\s+)?(?:less|smaller|lower)\s+than\b|\b(?:is\s+)?(?:below|under)\b|\b(?:drops?|dropped|falls?|fell|goes?|went)\s+below\b", "<"),
             (r"\bis\s+not\b|\bisn't\b|\bdoes\s+not\s+equal\b|\bnot\s+equal\s+to\b", "!="),
             (r"\bis\s+equal\s+to\b|\bequals\b|\breaches\b|\bbecomes\b|\bhits\b|\bis\b", "=="),
             (r"\bzero\b", "0"), (r"\bthe\b|\bits\b|\bit\b", " "),
@@ -1514,6 +1603,11 @@ class RuleParser:
             if m.group(3):
                 args = [self._expr_value(a) for a in re.split(r",|\band\b|\s+(?=-?\d)", m.group(3)) if a.strip()]
             return {"op": "call", "name": norm_name(name), "args": args}, None
+        from . import grammar
+        canon = grammar.action(p)
+        if canon and canon != p.strip():
+            a, who = self._action(canon, state)
+            return a, who
         raise ValueError(f"unknown action '{p}'")
 
     def _expr_value(self, s: str) -> str:

@@ -36,6 +36,8 @@ class Base(unittest.TestCase):
         os.environ["NLCL_MODULES_DIR"] = self.dir
 
     def tearDown(self):
+        um.PARAMS.clear()
+        um.WORDS.clear()
         for n in list(lexicon.USER):
             um.deactivate(n)
         modreg._REGISTRY.pop("valves", None)
@@ -149,6 +151,36 @@ class Corpus(Base):
         self.assertEqual(st["sentences"], 20_000)
         self.assertGreater(st["tokens"], 100_000)
         self.assertIn("NUMBER", st["token_classes"])
+
+
+class WeightParameters(Base):
+    """Regression: training used to keep only rewrite rules - the fitted weighting parameters were lost."""
+
+    def test_module_params_apply_only_to_sentences_about_the_module(self):
+        um.PARAMS["valves"] = {"coverage": 9.0}
+        um.WORDS["valves"] = um.module_words(self.spec())
+        base = {"coverage": 1.0, "other": 2.0}
+        self.assertEqual(um.params_for("create a valves valve called a", base), {"coverage": 9.0, "other": 2.0})
+        self.assertEqual(um.params_for("make a tap called b", base)["coverage"], 9.0)          # synonym word
+        self.assertEqual(um.params_for("create a game enemy called e", base), base)           # not about the module
+        from nlcl.ir import Entity, SystemState
+        st = SystemState()
+        st.entities["v1"] = Entity(id="v1", name="v1", domain="valves", kind="valve")
+        self.assertEqual(um.params_for("make v1 bigger", base, st)["coverage"], 9.0)          # entity of the module
+
+    def test_training_writes_params_and_the_gate_uses_them(self):
+        s = session()
+        s.handle(":module new valves")
+        for sentence in SENTENCES:
+            s.handle(":module say " + sentence)
+        out = "\n".join(s.handle(":module train valves sentences=150 epochs=2 tokenize=1000 dev=100 noearly"))
+        self.assertIn("weight parameters", out)
+        f = um.module_path("valves") / "params.json"
+        self.assertTrue(f.exists())
+        overlay = json.loads(f.read_text())
+        self.assertIsInstance(overlay, dict)
+        res = um.gate(um.load_spec("valves"), um.module_path("valves"), dev_sentences=100)
+        self.assertEqual(res["checks"]["params"]["overlay_keys"], len(overlay))
 
 
 class Lifecycle(Base):

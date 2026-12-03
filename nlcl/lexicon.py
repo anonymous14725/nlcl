@@ -5,6 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 
 DIR = Path(__file__).parent / "kb" / "lexicon"
+QUARANTINE: set = set()           # `from` phrases switched off by the autopilot (see autopilot.py)
 USER: dict[str, list] = {}          # rewrites of enabled user modules (see usermod.py)
 
 
@@ -22,11 +23,11 @@ def load() -> tuple[tuple[tuple[str, ...], tuple[str, ...], int], ...]:
 
 
 def rewrites() -> list[tuple[list[str], list[str], int]]:
-    out = [(list(a), list(b), n) for a, b, n in load()]
+    out = [(list(a), list(b), n) for a, b, n in load() if tuple(a) not in QUARANTINE]
     seen = {tuple(a) for a, _, _ in out}                       # built-in rows win over user-module rows
     for rules in USER.values():
         for a, b, n in rules:
-            if tuple(a) not in seen:
+            if tuple(a) not in seen and tuple(a) not in QUARANTINE:
                 out.append((list(a), list(b), n))
                 seen.add(tuple(a))
     return out

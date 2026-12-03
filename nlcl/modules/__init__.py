@@ -29,6 +29,11 @@ def load_modules() -> dict[str, DomainModule]:
         usermod.load_enabled()
     except Exception as e:                  # a broken user module must never break NLCL
         print(f"[nlcl] warning: user modules not loaded: {e}", file=sys.stderr)
+    try:                                    # what the autopilot learned (and switched off) in its last committed cycle
+        from .. import autopilot
+        autopilot.activate_from_disk()
+    except Exception as e:
+        print(f"[nlcl] warning: autopilot state not loaded: {e}", file=sys.stderr)
     return _REGISTRY
 
 

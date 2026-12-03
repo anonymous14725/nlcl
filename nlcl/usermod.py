@@ -51,6 +51,43 @@ MAX_TEMPLATE = 20_000
 GATE = {"min_tests": 3, "heldout_accuracy": 0.90, "silent_error_rate": 0.05, "core_regression": 0.005}
 
 
+PARAMS: dict[str, dict] = {}        # name -> weight overlay (params.json) of ENABLED user modules
+WORDS: dict[str, frozenset] = {}    # name -> words that make a sentence "belong" to that module
+
+
+def module_words(spec: "Spec") -> frozenset:
+    ws = {spec.name, *spec.aliases, *spec.keywords, *spec.all_kind_names()}
+    for table in (spec.kind_synonyms, spec.prop_synonyms):
+        for words in table.values():
+            ws.update(w for x in words for w in x.split())
+    for props in spec.kinds.values():
+        ws.update(props)
+    ws.update(w for x in list(spec.kind_synonyms) + list(spec.prop_synonyms) for w in x.split())
+    out = set()
+    for w in ws:
+        out |= {w, w + "s"}
+    return frozenset(out)
+
+
+def params_for(text: str, base: dict, state=None) -> dict:
+    """The weight parameters for one sentence: the module's own overlay when the sentence is about that module
+    (a module word in it, or an entity of that module named in it), the shared base parameters otherwise."""
+    if not PARAMS:
+        return base
+    words = set(re.findall(r"[a-z_][a-z0-9_]*", text.lower()))
+    for name, overlay in PARAMS.items():
+        hit = bool(words & WORDS.get(name, frozenset()))
+        if not hit and state is not None:
+            for w in words:
+                e = state.resolve(w) if hasattr(state, "resolve") else None
+                if e is not None and getattr(e, "domain", None) == name:
+                    hit = True
+                    break
+        if hit:
+            return {**base, **overlay}
+    return base
+
+
 def modules_dir() -> Path:
     return Path(os.environ.get("NLCL_MODULES_DIR") or Path.cwd() / "nlcl_modules")
 
@@ -321,6 +358,14 @@ def spec_rewrites(spec: Spec) -> list[tuple[list[str], list[str], int]]:
     return rules
 
 
+def read_params(work: Path) -> dict:
+    p = work / "params.json"
+    try:
+        return {str(k): float(v) for k, v in json.loads(p.read_text(encoding="utf-8")).items()} if p.exists() else {}
+    except (ValueError, OSError):
+        return {}
+
+
 def read_lexicon_tsv(path: Path) -> list[tuple[list[str], list[str], int]]:
     out = []
     if path.exists():
@@ -332,17 +377,22 @@ def read_lexicon_tsv(path: Path) -> list[tuple[list[str], list[str], int]]:
 
 
 @contextmanager
-def installed(spec: Spec, extra_rules=()):
+def installed(spec: Spec, extra_rules=(), params: dict | None = None):
     """Temporarily register the module in this process (used for training / the gate)."""
     modreg.load_modules()
     mod = DataModule(spec)
     prev = modreg._REGISTRY.get(spec.name)
     modreg._REGISTRY[spec.name] = mod
     lexicon.USER[spec.name] = [*spec_rewrites(spec), *extra_rules]
+    WORDS[spec.name] = module_words(spec)
+    if params:
+        PARAMS[spec.name] = dict(params)
     try:
         yield mod
     finally:
         lexicon.USER.pop(spec.name, None)
+        PARAMS.pop(spec.name, None)
+        WORDS.pop(spec.name, None)
         if prev is None:
             modreg._REGISTRY.pop(spec.name, None)
         else:
@@ -502,7 +552,7 @@ def train(spec: Spec, work: Path, *, sentences_per_epoch: int = 2000, dev_senten
           log=print) -> dict:
     """Tokenize the big corpus, then train in full epochs on fresh training sentences; keep the best epoch."""
     from .knowledge import Knowledge
-    from .learn import Evaluator, metrics
+    from .learn import Evaluator, load_corpus, metrics
     from .learn import train as learn_train
     import tempfile
     work.mkdir(parents=True, exist_ok=True)
@@ -525,10 +575,14 @@ def train(spec: Spec, work: Path, *, sentences_per_epoch: int = 2000, dev_senten
         dev = _examples(corpus(spec, dev_sentences, seed=9_999, split="test"), "d")
         ev = Evaluator(kb, work)
         base_rules = {(tuple(a), tuple(b)) for a, b, _ in kb.rewrites()}
-        best, best_rules, stale = -1.0, [], 0
+        base_params = dict(kb.params())
+        core_train = [e for e in load_corpus() if e.split == "train"]
+        best, best_rules, best_params, stale = -1.0, [], dict(base_params), 0
         for epoch in range(1, max_epochs + 1):
             tr = _examples(corpus(spec, sentences_per_epoch, seed=epoch, split="train"), f"e{epoch}_")
-            learn_train(kb, tr, log=lambda *a: None, cwd=work)
+            # the weights are fitted on the module's sentences MIXED with core sentences, so they stay good for both
+            mix = random.Random(epoch).sample(core_train, min(len(core_train), max(100, len(tr) // 2)))
+            learn_train(kb, tr + mix, log=lambda *a: None, cwd=work)
             res = [ev.run(e, kb.rewrites(), kb.params() or None) for e in dev]
             m = metrics(res)
             acc = m["interpretation_accuracy"]
@@ -539,6 +593,7 @@ def train(spec: Spec, work: Path, *, sentences_per_epoch: int = 2000, dev_senten
             if acc > best + 0.002:
                 best, stale = acc, 0
                 best_rules = [(a, b) for a, b, _ in kb.rewrites() if (tuple(a), tuple(b)) not in base_rules]
+                best_params = dict(kb.params())
             else:
                 stale += 1
                 if early_stop and epoch >= min_epochs and stale >= patience:
@@ -546,6 +601,9 @@ def train(spec: Spec, work: Path, *, sentences_per_epoch: int = 2000, dev_senten
                     break
         report["best_dev_accuracy"] = best
         report["learned_rules"] = len(best_rules)
+        overlay = {k: round(v, 6) for k, v in best_params.items() if abs(v - base_params.get(k, 0.0)) > 1e-6}
+        report["learned_params"] = len(overlay)
+        (work / "params.json").write_text(json.dumps(overlay, indent=1, sort_keys=True), encoding="utf-8")
         (work / "lexicon.tsv").write_text("# learned by :module train\n" + "\n".join(
             f"{' '.join(a)}\t{' '.join(b)}\tlearned" for a, b in best_rules), encoding="utf-8")
     report["seconds"] = round(time.time() - t0, 1)
@@ -634,11 +692,12 @@ def gate(spec: Spec, work: Path, *, dev_sentences: int = 1000, log=print) -> dic
     from .learn import evaluate as core_eval
     out: dict = {"checks": {}, "reasons": []}
     learned = read_lexicon_tsv(work / "lexicon.tsv")
+    mparams = read_params(work)
     core = load_corpus()
     kb_base = Knowledge(None, {k: v for k, v in modreg.load_modules().items() if not getattr(v, "is_user", False)},
                         pretrained=True)
     base = core_eval(kb_base, core)[0]["interpretation_accuracy"]
-    with installed(spec, learned):
+    with installed(spec, learned, mparams):
         errs, _ = validate(spec, existing_ok=True)
         out["checks"]["spec_valid"] = not errs
         out["reasons"] += errs
@@ -650,10 +709,12 @@ def gate(spec: Spec, work: Path, *, dev_sentences: int = 1000, log=print) -> dic
         kb = Knowledge(None, modreg.load_modules(), pretrained=True)
         ev = Evaluator(kb, work)
         dev = _examples(corpus(spec, dev_sentences, seed=7_777, split="test"), "g")
-        res = [ev.run(e, kb.rewrites(), kb.params() or None) for e in dev]
+        pm = {**kb.params(), **mparams} or None                # what a session uses for sentences about this module
+        res = [ev.run(e, kb.rewrites(), pm) for e in dev]
         m = metrics(res)
-        again = [ev.run(e, kb.rewrites(), kb.params() or None) for e in dev[:200]]
+        again = [ev.run(e, kb.rewrites(), pm) for e in dev[:200]]
         deterministic = [r["summary"] for r in res[:200]] == [r["summary"] for r in again]
+        out["checks"]["params"] = {"overlay_keys": len(mparams)}
         out["checks"]["heldout"] = {"sentences": len(dev), "accuracy": m["interpretation_accuracy"],
                                     "silent_error_rate": m["silent_error_rate"]}
         if m["interpretation_accuracy"] < GATE["heldout_accuracy"]:
@@ -729,6 +790,10 @@ def load_enabled() -> list[str]:
                 continue
             modreg._REGISTRY[spec.name] = DataModule(spec)
             lexicon.USER[spec.name] = [*spec_rewrites(spec), *read_lexicon_tsv(d / "lexicon.tsv")]
+            WORDS[spec.name] = module_words(spec)
+            ov = read_params(d)
+            if ov:
+                PARAMS[spec.name] = ov
             loaded.append(spec.name)
         except Exception:                                           # noqa: BLE001 - a broken module never breaks NLCL
             continue
@@ -740,11 +805,17 @@ def activate(name: str) -> None:
     modreg.load_modules()
     modreg._REGISTRY[spec.name] = DataModule(spec)
     lexicon.USER[spec.name] = [*spec_rewrites(spec), *read_lexicon_tsv(module_path(name) / "lexicon.tsv")]
+    WORDS[spec.name] = module_words(spec)
+    ov = read_params(module_path(name))
+    if ov:
+        PARAMS[spec.name] = ov
 
 
 def deactivate(name: str) -> None:
     modreg._REGISTRY.pop(name, None)
     lexicon.USER.pop(name, None)
+    PARAMS.pop(name, None)
+    WORDS.pop(name, None)
 
 
 # ================================================================================================ english builder
