@@ -33,9 +33,9 @@ class FakeBackend:
         return "fake (fake-1)"
 
 
-def session(backend="off"):
+def session(backend="off", **kw):
     tmp = tempfile.mkdtemp(prefix="nlcl_online_")
-    return Session("t", backend=backend, vocab_path=os.path.join(tmp, "v.json"), outdir=os.path.join(tmp, "b"))
+    return Session("t", backend=backend, vocab_path=os.path.join(tmp, "v.json"), outdir=os.path.join(tmp, "b"), **kw)
 
 
 def run(s, *lines):
@@ -165,7 +165,7 @@ class BugFix(unittest.TestCase):
 
 
 class FixThroughLanguage(unittest.TestCase):
-    def test_fix_existing_file_by_sentence(self):
+    def test_fix_existing_file_applies_directly_under_safe_auto_approve(self):
         d = Path(tempfile.mkdtemp(prefix="nlcl_fixnl_"))
         f = d / "calc.py"
         f.write_text(BROKEN, encoding="utf-8")
@@ -173,12 +173,24 @@ class FixThroughLanguage(unittest.TestCase):
                           "edits": [{"file": "calc.py", "search": "for x in items", "replace": "for x in items:"}]})
         s = session(fb)
         out = run(s, f'fix "{f}": it has a syntax error')
-        self.assertIn("Apply this fix", out)                       # proposal first ...
-        self.assertEqual(f.read_text(encoding="utf-8"), BROKEN)    # ... nothing written yet
-        out = run(s, "yes")                                        # confirmation applies it
-        self.assertIn("applied the fix to 1 file", out)
+        self.assertIn("fixed 1 file(s)", out)                   # applied directly, backup noted
+        self.assertIn(".nlcl_backup", out)
         self.assertIn("for x in items:", f.read_text(encoding="utf-8"))
         self.assertIn("syntax error", fb.calls[0][-1]["content"])
+
+    def test_fix_existing_file_can_still_ask(self):
+        d = Path(tempfile.mkdtemp(prefix="nlcl_fixnl_"))
+        f = d / "calc.py"
+        f.write_text(BROKEN, encoding="utf-8")
+        fb = FakeBackend({"analysis": "missing colon", "done": True,
+                          "edits": [{"file": "calc.py", "search": "for x in items", "replace": "for x in items:"}]})
+        s = session(fb, auto_yes=False)
+        out = run(s, f'fix "{f}": it has a syntax error')
+        self.assertIn("Apply this fix", out)                      # proposal first ...
+        self.assertEqual(f.read_text(encoding="utf-8"), BROKEN)   # ... nothing written yet
+        out = run(s, "yes")                                       # confirmation applies it
+        self.assertIn("applied the fix to 1 file", out)
+        self.assertIn("for x in items:", f.read_text(encoding="utf-8"))
 
     def test_check_generated_module_offline(self):
         s = session()
@@ -195,8 +207,7 @@ class FixThroughLanguage(unittest.TestCase):
         s.mode = "rules"
         run(s, "use python", "create a counter called c", "every 1 second, increase count by 1")
         out = run(s, "fix the python module: the counter should go up by 2")
-        self.assertIn("Apply this fix", out)
-        out += "\n" + run(s, "yes")
+        self.assertIn("fixed 1 file(s)", out)                     # safe auto-approve: applied directly
         main = s.build_dir / "python" / "main.py"
         self.assertIn("self.count += 2", main.read_text(encoding="utf-8"), out)
         self.assertEqual(len(s.state.patches), 1)

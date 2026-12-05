@@ -154,11 +154,17 @@ class Weighting(unittest.TestCase):
         c = wmod.calibration([0.9, 0.9, 0.1, 0.1], [1, 1, 0, 0])
         self.assertEqual(c["auroc"], 1.0)
 
-    def test_low_weight_asks(self):
+    def test_low_weight_auto_approves_with_a_note_and_can_still_ask(self):
+        # the safe auto-approve default: a below-threshold reading is EXECUTED with a note
         s = session()
         out = run(s, "create a game player called hero", "flibber the wobble")
+        self.assertIn("auto-approved", out)
+        self.assertIn("flibber_wobble", s.state.resolve("hero").props)
+        # and the asking behaviour is still there when the developer opts out
+        s2 = session(auto_yes=False)
+        out = run(s2, "create a game player called hero", "flibber the wobble")
         self.assertIn("Not sure", out)
-        self.assertNotIn("flibber_wobble", s.state.resolve("hero").props)
+        self.assertNotIn("flibber_wobble", s2.state.resolve("hero").props)
 
 
 class Training(unittest.TestCase):
@@ -191,16 +197,24 @@ class Training(unittest.TestCase):
 
 
 class Discovery(unittest.TestCase):
-    def test_typo_is_learned_from_one_confirmation(self):
+    def test_a_typo_is_now_auto_learned_and_still_remembered(self):
+        # the safe auto-approve default: the proposal applies without the confirmation round
         d = tempfile.mkdtemp()
         s = Session("t", backend="off", vocab_path=os.path.join(d, "v.json"))
         out = run(s, "crate a game player called hero")
-        self.assertIn("Did you mean 'create'", out)
-        run(s, "yes")
+        self.assertIn("read 'crate' as 'create'", out)
         self.assertIsNotNone(s.state.resolve("hero"))
         s2 = Session("t", backend="off", vocab_path=os.path.join(d, "v.json"))
         run(s2, "crate a game enemy called orc")           # now understood directly, offline
         self.assertIsNotNone(s2.state.resolve("orc"))
+
+    def test_the_confirmation_round_is_still_available_when_asking(self):
+        d = tempfile.mkdtemp()
+        s = Session("t", backend="off", vocab_path=os.path.join(d, "v.json"), auto_yes=False)
+        out = run(s, "crate a game player called hero")
+        self.assertIn("Did you mean 'create'", out)
+        run(s, "yes")
+        self.assertIsNotNone(s.state.resolve("hero"))
 
     def test_module_is_grown_and_remembered(self):
         d = tempfile.mkdtemp()

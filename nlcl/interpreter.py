@@ -46,7 +46,7 @@ class Interpreter:
         out = Outcome()
         snap_taken = False
         for i, op in enumerate(ops):
-            if op.action in ("SHOW", "BUILD", "RUN", "UNDO", "DEFINE", "HELP", "FIX"):
+            if op.action in ("SHOW", "BUILD", "RUN", "UNDO", "DEFINE", "HELP", "FIX", "SOLVE"):
                 out.meta.append(op)
                 continue
             if not snap_taken:

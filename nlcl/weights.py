@@ -130,7 +130,7 @@ def rule_features(pr, text: str, state: SystemState, kb=None, vocab=None) -> dic
     verbs = ("CREATE", "DELETE", "SET", "CONNECT", "DISCONNECT", "RENAME", "MOVE", "SHOW", "BUILD", "RUN", "UNDO",
              "DEFINE", "USE", "WHEN", "MACRO")
     if pr.clauses and not any(t.tag in verbs for _c, _f, toks in pr.clauses for t in toks) \
-            and not any(fr in ("BEHAVIOR", "SPECIAL", "DEFINE_WORD", "FIX") for _c, fr, _t in pr.clauses):
+            and not any(fr in ("BEHAVIOR", "SPECIAL", "DEFINE_WORD", "FIX", "SOLVE") for _c, fr, _t in pr.clauses):
         f["verbless"] = 1
     return f
 

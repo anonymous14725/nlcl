@@ -92,3 +92,38 @@ the grammar.
   half-grammatical input returns None rather than a guess;
 * the shell rules cover creation verbs only; the shell frames themselves stay
   pattern-based.
+
+## v3 (2026-12-05): what the holdout-2 probe found and fixed
+
+A second, *post-hoc* holdout (24 never-tested sentences written after v2 shipped;
+`download/GRAMMAR_HOLDOUT2.md` in the delivery, none of its sentences are in this
+repo's corpus/tests) confirmed the class-level generalization (17-18/24 caught,
+cross-domain code byte-identical for game/python/cpp/app) and found two defects,
+both fixed at class level in `grammar.py`:
+
+1. **`_r_arithmetic` particle binding + non-determinism.**  The word-class joins
+   were interpolated without parentheses, so the optional particle bound to the
+   *last* alternation word only, and the tie order of same-length words came from
+   set iteration (PYTHONHASHSEED): `jack up the hulk armor by 2` parsed correctly
+   or mis-parsed 50/50 across processes.  Fixed by parenthesising the class joins
+   and making `_cls` / `_MOTION_RE` tie-break alphabetically.  No corpus or test
+   sentence used verb+particle, which is why 234 green tests never saw it.
+2. **`_r_attr_modal` unguarded value slot.**  Any text was accepted as the SET
+   value, so an unknown adjective (`wants to be armored`) became a fake
+   `to_armored` property instead of a refusal.  Fixed with `_valueish` (number,
+   quoted string, or known colour); the layer now refuses - it never guesses.
+
+Tests: `tests/test_grammar.py::GrammarHoldout2Fixes` (preposed particles for every
+class verb, a subprocess test pinning PYTHONHASHSEED-independence, `_cls`
+determinism, refusal semantics, accepted value shapes).
+
+Two integration gaps the probe also exposed are **declared, not fixed** (they
+need their own pre-registered holdout first - `bench/GRAMMAR_HOLDOUT3.md`):
+
+* arithmetic/naming/creation verbs inside `every ...` do-clauses are not routed
+  through the fallback (`every 500 ms, hike leds by 1` -> open error, no wrong
+  code is produced);
+* `cond_motion` only rewrites when the comparator is followed by a number
+  (`climbs over threshold` - comparator before a property name - stays
+  unrewritten and can become a silent `temperature_climbs` glue property
+  downstream).

@@ -29,7 +29,9 @@ STATE_ACTIONS = {
     "DOMAIN",      # set default domain for subsequent CREATEs
     "FOCUS",       # make target the current "it"
 }
-META_ACTIONS = {"SHOW", "BUILD", "RUN", "UNDO", "DEFINE", "HELP", "FIX", "SHELL"}
+META_ACTIONS = {"SHOW", "BUILD", "RUN", "UNDO", "DEFINE", "HELP", "FIX", "SOLVE", "SHELL"}
+# SOLVE: a question, equation or logic fact - array notation (nlcl/minipl.py)
+# or a Prolog goal (nlcl/prolog.py); handled by the runtime's solver.
 ACTIONS = STATE_ACTIONS | META_ACTIONS
 
 PROTOCOLS = {"serial", "uart", "http", "mqtt", "gpio", "spi", "i2c", "udp", "websocket", "wire"}

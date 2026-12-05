@@ -6,6 +6,7 @@ rules really are over word classes, not over the holdout wording.
 Grammar-off controls prove the pattern layer's behaviour is unchanged.
 """
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -305,6 +306,273 @@ class GrammarCrossDomain(unittest.TestCase):
         for ln in ["use app", "create a button called button", "the button text needs to become 'Go'", "build it"]:
             s.handle(ln)
         self.assertEqual(s.state.resolve("button").props["text"], "Go")
+
+
+class GrammarHoldout2Fixes(unittest.TestCase):
+    """Regressions for the two defects the 2026-12-05 holdout-2 probe found.
+
+    The probe sentences (written after v2 shipped, verified to exist nowhere
+    in the repo) exposed:
+
+    1. _r_arithmetic interpolated its word-class joins without parentheses,
+       so the optional particle bound to the *last* alternation word only
+       ('boost|bump|hike|jack(?:\\s+up)?'), and same-length words kept
+       set-iteration order (PYTHONHASHSEED): 'jack up the hulk armor by 2'
+       parsed correctly or mis-parsed 50/50 across processes.
+    2. _r_attr_modal accepted any text as the SET value, turning an unknown
+       adjective ('armored') into a fake 'to_armored' property instead of
+       refusing.
+
+    Both fixes are class-level (any verb of the class + any particle), not
+    tuned to particular wordings.  The postposed particles ('cut speed down by
+    2') and the remaining holdout-2 misses were pre-registered in
+    bench/GRAMMAR_HOLDOUT3.md and fixed class-level in v4 - see
+    GrammarHoldout3Fixes below.
+    """
+
+    def setUp(self):
+        grammar.ENABLED = True
+        self.p, self.st = parser_with_state(
+            "create a hero called knight with health 10 speed 5",
+            "create a tank called hulk with armor 4",
+        )
+
+    def one(self, text):
+        r = self.p.parse(text, self.st)
+        self.assertFalse(r.errors, f"{text}: {r.errors}")
+        self.assertTrue(r.ops, f"{text}: no ops")
+        return r.ops
+
+    def test_preposed_particle(self):
+        # the particle belongs to the verb class, never to the property name
+        for sent, target, prop, val in [
+                ("jack up the hulk armor by 2", "hulk", "armor", "2"),
+                ("boost up knight health by 5", "knight", "health", "5"),
+                ("hike up the knight speed by 2", "knight", "speed", "2"),
+                ("cut down knight health by 5", "knight", "health", "-5"),
+                ("hike knight health by 3", "knight", "health", "3")]:   # bare, unchanged
+            op, = self.one(sent)
+            self.assertEqual((op.action, op.target), ("SET", target), sent)
+            self.assertEqual(op.props["__act__"], {"op": "add", "prop": prop, "value": val}, sent)
+
+    def test_particle_result_is_hash_seed_independent(self):
+        # the A2 bug was only visible ACROSS processes: same sentence, two
+        # PYTHONHASHSEEDs, two different readings.  Pin it with subprocesses.
+        code = (
+            "import sys; sys.path.insert(0, %r); " % str(Path(__file__).resolve().parents[1])
+            + "from nlcl import grammar; "
+            "from nlcl.ir import SystemState; "
+            "from nlcl.parser import RuleParser; "
+            "from nlcl.tokens import Vocabulary; "
+            "from nlcl.interpreter import Interpreter; "
+            "from nlcl.modules import load_modules; "
+            "p = RuleParser(Vocabulary(None), load_modules()); st = SystemState(); "
+            "it = Interpreter(st)\n"
+            "for op in p.parse('create a tank called hulk with armor 4', st).ops: it.apply(op)\n"
+            "o = p.parse('jack up the hulk armor by 2', st).ops[0]; "
+            "a = dict(o.props).get('__act__'); "
+            "print(o.target, a and a.get('prop'))"
+        )
+        outs = set()
+        for seed in ("0", "1", "4"):
+            env = dict(os.environ, PYTHONHASHSEED=seed)
+            res = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                                 text=True, env=env, timeout=120)
+            self.assertEqual(res.returncode, 0, res.stderr[-300:])
+            outs.add(res.stdout.strip())
+        self.assertEqual(outs, {"hulk armor"})
+
+    def test_class_join_is_deterministic(self):
+        # tie-break must be alphabetical, never set-iteration order
+        self.assertEqual(grammar._cls({"boost", "bump", "hike", "jack"}),
+                         "boost|bump|hike|jack")
+        words = grammar._MOTION_RE.split("|")
+        self.assertEqual(words, sorted(words, key=lambda w: (-len(w), w)))
+
+    def test_attr_modal_refuses_non_value(self):
+        # 'armored' is an adjective the KB does not know: refuse (None),
+        # never invent a 'to_armored' property
+        self.assertIsNone(grammar.rewrite("knight wants to be armored", self.st))
+
+    def test_attr_modal_refusal_worsens_nothing(self):
+        # refusing must leave the pattern layer's own reading untouched
+        def ops(text):
+            r = self.p.parse(text, self.st)
+            return [(o.action, o.target, o.name, dict(o.props or {})) for o in r.ops]
+        grammar.ENABLED = False
+        without = ops("knight wants to be armored")
+        grammar.ENABLED = True
+        with_g = ops("knight wants to be armored")
+        self.assertEqual(without, with_g)
+        self.assertNotIn("to_armored", (with_g or [({}, {}, {}, {})])[0][3])
+
+    def test_attr_modal_accepts_real_values(self):
+        op, = self.one("the knight health wants to become 7")
+        self.assertEqual((op.action, op.target, op.props), ("SET", "knight", {"health": 7}))
+        op, = self.one("the knight color needs to become red")
+        self.assertEqual((op.action, op.target, op.props), ("SET", "knight", {"color": "red"}))
+
+
+class GrammarHoldout3Fixes(unittest.TestCase):
+    """Regressions for the five holdout-3 families (bench/GRAMMAR_HOLDOUT3.md,
+    pre-registered BEFORE these fixes; none of the probe sentences below appear
+    in the benchmark corpus).  All fixes are class-level:
+
+    F1  postposed particles - the property slot refuses the particles so the
+        particle binds to the verb no matter its position ('cut speed down by
+        2'); the ACTION_NOW wrapper's glued prop ('speed_down') now trips the
+        wordish detector like every other glue key.
+    F2  MOTION + bare number means the comparator ('health passes 9' -> '>'),
+        rising/falling halves, guarded by real properties in scope.
+    F3  comparator before a property name ('climbs over threshold') is
+        rewritten when the identifier is a real property in scope.
+    F4  stacked hedges collapse to the strongest member ('very very quick').
+    F5  the do-clause path consults the same clause-level fallback as plain
+        clauses ('every 500 ms, hike leds by 1').
+    """
+
+    def setUp(self):
+        grammar.ENABLED = True
+        self.p, self.st = parser_with_state(
+            "create a hero called knight with health 10 speed 5",
+            "create a tank called hulk with armor 4",
+            "create a lamp called lamp with brightness 40",
+        )
+
+    def one(self, text):
+        r = self.p.parse(text, self.st)
+        self.assertFalse(r.errors, f"{text}: {r.errors}")
+        self.assertTrue(r.ops, f"{text}: no ops")
+        return r.ops
+
+    def behavior(self, text):
+        op, = self.one(text)
+        self.assertEqual(op.action, "BEHAVIOR", text)
+        return op.behavior
+
+    # --------------------------------------------------------------- F1
+    def test_f1_postposed_particle(self):
+        for sent, target, prop, val in [
+                ("cut knight health down by 5", "knight", "health", "-5"),
+                ("cut down knight health by 5", "knight", "health", "-5"),   # preposed, v3
+                ("cut knight health by 5", "knight", "health", "-5"),        # bare, v3
+                ("boost knight health up by 2", "knight", "health", "2"),
+                ("jack hulk armor up by 2", "hulk", "armor", "2"),
+                ("hike the knight's armor up by 2", "knight", "armor", "2"),
+                ("trim knight speed down by 1", "knight", "speed", "-1")]:
+            op, = self.one(sent)
+            self.assertEqual((op.action, op.target), ("SET", target), sent)
+            self.assertEqual(op.props["__act__"], {"op": "add", "prop": prop, "value": val}, sent)
+
+    def test_f1_canonical_verb_with_particle(self):
+        # the canonical verbs are class members too: 'decrease X down' re-reads
+        # through the graph instead of silently creating 'health_down'
+        op, = self.one("decrease knight health down by 5")
+        self.assertEqual((op.action, op.target), ("SET", "knight"))
+        self.assertEqual(op.props["__act__"], {"op": "add", "prop": "health", "value": "-5"})
+
+    def test_f1_no_fake_particle_prop(self):
+        interp = Interpreter(self.st)
+        for op in self.p.parse("slash knight speed down by 2", self.st).ops:
+            interp.apply(op)
+        self.assertEqual(self.st.resolve("knight").props["speed"], 3)
+        self.assertNotIn("speed_down", self.st.resolve("knight").props)
+        self.assertNotIn("slash_knight", self.st.resolve("knight").props)
+
+    # --------------------------------------------------------------- F2
+    def test_f2_bare_number_rising(self):
+        for sent, cond in [("when health passes 9, destroy it", "health > 9"),
+                           ("when armor jumps 3, destroy it", "armor > 3"),
+                           ("when armor grows 5, destroy it", "armor > 5"),
+                           ("when speed climbs 12, slow it down", "speed > 12")]:
+            b = self.behavior(sent)
+            self.assertEqual(b["if"], cond, sent)
+
+    def test_f2_bare_number_falling(self):
+        for sent, cond in [("when health dips 4, destroy it", "health < 4"),
+                           ("when armor sinks 2, destroy it", "armor < 2"),
+                           ("when armor descends 5, destroy it", "armor < 5")]:
+            b = self.behavior(sent)
+            self.assertEqual(b["if"], cond, sent)
+
+    def test_f2_guard_unknown_property_refused(self):
+        # 'vitality' is not a property of any entity in scope: no rewrite, the
+        # clause stays raw - never a guess
+        self.assertEqual(grammar.cond_motion(" vitality passes 9 ", self.st),
+                         " vitality passes 9 ")
+
+    def test_f2_comparator_still_wins(self):
+        # a comparator after the motion verb is still read by the comparator
+        # rule, never by the bare-number rule
+        self.assertEqual(grammar.cond_motion(" speed jumps over 12 ", self.st),
+                         " speed over 12 ")
+
+    # --------------------------------------------------------------- F3
+    def test_f3_comparator_before_property(self):
+        for sent, cond in [("when speed climbs over armor, slow it down", "speed > armor"),
+                           ("when armor dips under health, destroy it", "armor < health")]:
+            b = self.behavior(sent)
+            self.assertEqual(b["if"], cond, sent)
+
+    def test_f3_guard_non_property_value_refused(self):
+        # 'bridge' is not a property in scope: 'goes under a bridge' must stay
+        # un-rewritten (the classic false positive)
+        self.assertEqual(grammar.cond_motion(" the hero goes under a bridge ", self.st),
+                         " the hero goes under a bridge ")
+
+    # --------------------------------------------------------------- F4
+    def test_f4_stacked_hedges_collapse(self):
+        self.assertEqual(grammar.rewrite("knight wants to be very very fast", self.st),
+                         "make knight very fast")
+        self.assertEqual(grammar.rewrite("knight wants to be really really strong", self.st),
+                         "make knight really strong")
+        # mixed stack: the strongest hedge wins ('super' 3.0 > 'slightly' 0.5)
+        self.assertEqual(grammar.rewrite("knight wants to be slightly super fast", self.st),
+                         "make knight super fast")
+        # single hedge: unchanged behaviour
+        self.assertEqual(grammar.rewrite("knight wants to be very fast", self.st),
+                         "make knight very fast")
+        self.assertEqual(grammar.rewrite("knight wants to be fast", self.st),
+                         "make knight fast")
+
+    def test_f4_session_no_glue(self):
+        interp = Interpreter(self.st)
+        for op in self.p.parse("knight wants to be very very fast", self.st).ops:
+            interp.apply(op)
+        e = self.st.resolve("knight")
+        self.assertNotIn("wants", e.props)
+        self.assertIn("speed", e.props)
+
+    # --------------------------------------------------------------- F5
+    def test_f5_do_clause_arithmetic(self):
+        b = self.behavior("every 500 ms, hike knight health by 1")
+        self.assertEqual(b["on"], "timer:500")
+        self.assertEqual(b["do"][0], {"op": "add", "prop": "health", "value": "1"})
+
+    def test_f5_do_clause_postposed_particle(self):
+        b = self.behavior("every 500 ms, cut knight health down by 2")
+        self.assertEqual(b["on"], "timer:500")
+        self.assertEqual(b["do"][0], {"op": "add", "prop": "health", "value": "-2"})
+
+    def test_f5_do_clause_modal_adjective(self):
+        b = self.behavior("when health drops below 2, the lamp wants to be a bit brighter")
+        self.assertEqual(b["if"], "health < 2")
+        self.assertEqual(b["do"][0]["op"], "add")
+        self.assertEqual(b["do"][0]["prop"], "brightness")
+
+    def test_f5_do_clause_unknown_action_still_refused(self):
+        # a do-clause the graph cannot canonicalise still raises an honest
+        # error - never a guess
+        r = self.p.parse("every 500 ms, frobnicate the knight", self.st)
+        self.assertTrue(r.errors)
+
+    def test_f5_probe_scenarios_pass(self):
+        # the same five pre-registered scenarios the domain probe pins
+        # (nlcl/selftest.py runs them as real domain sessions)
+        interp = Interpreter(self.st)
+        for op in self.p.parse("cut knight health down by 4", self.st).ops:
+            interp.apply(op)
+        self.assertEqual(self.st.resolve("knight").props["health"], 6)
 
 
 if __name__ == "__main__":

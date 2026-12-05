@@ -9,13 +9,63 @@ from . import __version__
 from .runtime import HELP, Session
 
 
+def _run_concept(argv):
+    # The retired torch concept layer is gone; the same CLI now runs the
+    # deterministic graph recognizer (nlcl/agent.py) - no torch, fully offline.
+    from .agent import recognize_main
+    return recognize_main(argv)
+
+
+def _run_selftest(argv):
+    from .selftest import run as r
+    return r()
+
+
+def _run_auto(argv):
+    from .autopilot import main as m
+    return m(argv)
+
+
+def _run_agent(argv):
+    from .agent import main as m
+    return m(argv)
+
+
+def _run_bench(argv):
+    from .bench.run import main as m
+    return m(argv)
+
+
+# `python -m nlcl <name> ...` forwards to the same tool that `python -m nlcl.<module>` runs
+SUBCOMMANDS = {
+    "concept": (_run_concept, "graph recognizer: paraphrase -> canonical NLCL (deterministic, offline; --demo --selftest --json)"),
+    "agent": (_run_agent, "autonomous agent: graph|recognize|cycle|selfrepair|rollback|selftest|demo|status"),
+    "selftest": (_run_selftest, "domain-level self-test of the pre-registered grammar families"),
+    "auto": (_run_auto, "autopilot: cycle|daemon|bench|status|rollback|diagnose|plan|schedule|agent|selfrepair"),
+    "bench": (_run_bench, "reproducible benchmark (optionally: bench lockbox)"),
+}
+SUBCOMMANDS["autopilot"] = SUBCOMMANDS["auto"]
+
+
 def main(argv=None) -> int:
+    args = sys.argv[1:] if argv is None else list(argv)
+    if args and args[0] in SUBCOMMANDS and not Path(args[0]).is_file():
+        for s in (sys.stdout, sys.stderr):
+            try:
+                s.reconfigure(encoding="utf-8")
+            except (AttributeError, ValueError):
+                pass
+        return SUBCOMMANDS[args[0]][0](args[1:]) or 0
     for s in (sys.stdout, sys.stderr):
         try:
             s.reconfigure(encoding="utf-8")
         except (AttributeError, ValueError):
             pass
-    ap = argparse.ArgumentParser(prog="nlcl", description="Natural Language Computational Language runtime")
+    ap = argparse.ArgumentParser(
+        prog="nlcl", description="Natural Language Computational Language runtime",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="sub-commands (python -m nlcl <name> [options]):\n"
+        + "\n".join(f"  {k:<9} {v[1]}" for k, v in SUBCOMMANDS.items() if k != "autopilot"))
     ap.add_argument("script", nargs="?", help="file with one natural-language instruction per line")
     ap.add_argument("-p", "--project", default="project", help="system/project name")
     ap.add_argument("-o", "--out", help="build directory (default ./build/<project>)")
@@ -23,14 +73,15 @@ def main(argv=None) -> int:
     ap.add_argument("-m", "--mode", default="hybrid", choices=["rules", "hybrid", "llm"])
     ap.add_argument("--vocab", default=str(Path.home() / ".nlcl" / "vocab.json"), help="adaptive vocabulary file")
     ap.add_argument("--trace", action="store_true", help="show tokens, composite tokens and IR for each line")
-    ap.add_argument("--yes", action="store_true", help="auto-accept vocabulary proposals")
+    ap.add_argument("--yes", action="store_true", help="auto-accept vocabulary proposals (now the default)")
+    ap.add_argument("--confirm", action="store_true", help="ask again instead of the safe auto-approve default")
     ap.add_argument("--build", action="store_true", help="build after running the script")
     ap.add_argument("--run", action="store_true", help="build and run after the script")
     ap.add_argument("-c", "--command", action="append", help="instruction to execute (repeatable)")
-    a = ap.parse_args(argv)
+    a = ap.parse_args(args)
 
     s = Session(a.project, backend=a.backend, mode=a.mode, outdir=a.out, vocab_path=a.vocab,
-                trace=a.trace, auto_yes=a.yes)
+                trace=a.trace, auto_yes=a.yes or not a.confirm)
 
     def emit(lines):
         for ln in lines:
@@ -66,6 +117,21 @@ def main(argv=None) -> int:
         except (EOFError, KeyboardInterrupt):
             print()
             return 0
+        cmd, _, rest = line.strip().partition(" ")
+        if cmd in (":concept", ":agent", ":selftest", ":bench"):
+            import io
+            from contextlib import redirect_stdout
+            buf = io.StringIO()
+            try:
+                with redirect_stdout(buf):
+                    fn = SUBCOMMANDS["agent" if cmd == ":agent" else cmd[1:]][0]
+                    fn(rest.split() if cmd != ":concept" or rest.startswith("-") else [rest])
+            except SystemExit:
+                pass
+            except Exception as e:
+                print(f"! {cmd[1:]}: {type(e).__name__}: {e}")
+            print(buf.getvalue(), end="")
+            continue
         try:
             emit(s.handle(line))
         except EOFError:

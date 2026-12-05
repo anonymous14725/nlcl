@@ -45,8 +45,8 @@ BE = {"be", "become", "becomes", "get", "gets", "stay", "stays", "remain",
       "appear", "appears", "equal", "equals", "reach", "reaches"}
 NAMING = {"dub", "dubbed", "entitle", "entitled", "christen", "christened",
           "nickname", "known"}                                   # "X is known as Y"
-INCREASE = {"boost", "bump", "hike", "jack"}                      # + "up"
-DECREASE = {"cut", "trim", "slash", "shave"}
+INCREASE = {"boost", "bump", "hike", "jack", "increase"}   # + "up"
+DECREASE = {"cut", "trim", "slash", "shave", "decrease"}
 MOTION = {"fall", "falls", "fell", "dip", "dips", "dipped", "drop", "drops",
           "dropped", "sink", "sinks", "sank", "descend", "descends",
           "descended", "plummet", "plummets", "plunge", "plunges", "plunged",
@@ -54,8 +54,20 @@ MOTION = {"fall", "falls", "fell", "dip", "dips", "dipped", "drop", "drops",
           "climbed", "jump", "jumps", "jumped", "grow", "grows", "grew",
           "exceed", "exceeds", "exceeded", "pass", "passes", "passed",
           "slide", "slides", "slid"}
+# The direction halves of MOTION drive the F2 bare-number rule
+# ('health passes 9' -> 'over 9').  The pre-registered halves only; the plain
+# fall/drop and go verbs stay out of both - their bare-number reading is
+# ambiguous ("goes 5", "falls 5") and refusing is the honest answer.
+MOTION_RISE = {"rise", "rises", "rose", "climb", "climbs", "climbed",
+               "jump", "jumps", "jumped", "grow", "grows", "grew",
+               "exceed", "exceeds", "exceeded", "pass", "passes", "passed"}
+MOTION_FALL = {"dip", "dips", "dipped", "sink", "sinks", "sank",
+               "slide", "slides", "slid", "plummet", "plummets",
+               "plunge", "plunges", "plunged", "descend", "descends", "descended"}
 COMPARATORS = {"below", "under", "above", "over"}                 # conditions only
 SHELL_CREATE = {"produce", "generate", "form", "establish", "build"}
+# verb particles bound to the INCREASE/DECREASE verbs ("cut X down", "jack X up")
+PARTICLES = {"up", "down"}
 
 # hedges mirror fuzzy.py's HEDGE_WORDS / AMOUNT_WORDS plus the small-amount
 # family the pattern layer's phrasing rules hard-code (a tad, a touch, ...)
@@ -65,11 +77,20 @@ _HEDGE = (r"(?:very|really|super|extremely|incredibly|quite|pretty|fairly|"
 _MODAL_RE = r"(?:wants?|needs?|must|ought\s+to|gotta|has\s+to|have\s+to)"
 _BE_RE = (r"(?:be|become(?:s)?|get(?:s)?|stay(?:s)?|remain(?:s)?|feel(?:s)?|"
           r"seem(?:s)?|look(?:s)?|appear(?:s)?|equal(?:s)?|reach(?:es)?)")
-_MOTION_RE = "|".join(sorted(MOTION, key=len, reverse=True))
+# Determinism: word classes are joined longest-first with an alphabetical
+# tie-break.  A plain length sort leaves same-length words in set-iteration
+# order, which depends on PYTHONHASHSEED - two processes could then build two
+# different regexes from the same class (the holdout-2 probe caught exactly
+# that in _r_arithmetic).
+_MOTION_RE = "|".join(sorted(MOTION, key=lambda w: (-len(w), w)))
 
 
 def _cls(words: set[str]) -> str:
-    return "|".join(sorted(words, key=len, reverse=True))
+    return "|".join(sorted(words, key=lambda w: (-len(w), w)))
+
+
+_MOTION_RISE_RE = _cls(MOTION_RISE)
+_MOTION_FALL_RE = _cls(MOTION_FALL)
 
 
 # --------------------------------------------------------------------- helpers
@@ -101,11 +122,11 @@ def _is_adjective(word: str) -> bool:
 def wordish_key(key: str) -> bool:
     """True when a SET key is grammar-class glue, not a property.
 
-    'wants', 'health_wants', 'known', 'boost_health_by' - the silent
-    mis-parse family.  The check is on word classes, never on whole
+    'wants', 'health_wants', 'known', 'boost_health_by', 'speed_down' - the
+    silent mis-parse family.  The check is on word classes, never on whole
     sentences, so it cannot memorise particular inputs.
     """
-    classes = MODAL | NAMING | INCREASE | DECREASE
+    classes = MODAL | NAMING | INCREASE | DECREASE | PARTICLES
     parts = {p for p in re.split(r"[^a-z]+", key.lower()) if p}
     parts.add(key.lower().strip("_"))
     parts |= {p.rstrip("s") for p in parts if p}                  # want / need / boost...
@@ -116,8 +137,41 @@ def wordish_key(key: str) -> bool:
 _COND_MOTION = re.compile(
     rf"\b([a-z_][\w.]*)\s+(?:{_MOTION_RE})\s+(below|under|above|over)(?=\s+(?:-?[\d.]+|zero\b|the\b))")
 
+# F3 (holdout-3): comparator + bare identifier - rewritten only when that
+# identifier is a real property of an entity in scope ('climbs over threshold').
+_COND_MOTION_PROPVAL = re.compile(
+    rf"\b([a-z_][\w.]*)\s+(?:{_MOTION_RE})\s+(below|under|above|over)\s+([a-z_]\w*)(?![\w.])")
 
-def cond_motion(s: str) -> str:
+# F2 (holdout-3): a motion verb of the rising/falling half before a bare
+# number carries the comparison itself ('health passes 9' -> 'over 9').
+_COND_MOTION_BARE_RISE = re.compile(rf"\b([a-z_][\w.]*)\s+(?:{_MOTION_RISE_RE})\s+(-?[\d.]+)\b")
+_COND_MOTION_BARE_FALL = re.compile(rf"\b([a-z_][\w.]*)\s+(?:{_MOTION_FALL_RE})\s+(-?[\d.]+)\b")
+
+
+def _real_prop(name: str, state) -> bool:
+    """A real property of an entity in scope: 'health', or 'monitor.threshold'
+    with the head naming an entity.  Guards the holdout-3 condition rules -
+    'the hero goes under a bridge' must never be rewritten."""
+    if state is None:
+        return False
+    n = name.strip().lower()
+    if not n:
+        return False
+    from .ir import ident
+    if "." in n:
+        head, tail = n.split(".", 1)
+        for e in state.entities.values():
+            if head in (e.id, e.name.lower(), e.kind.lower()) or ident(head) == e.name.lower():
+                if tail in {str(k).lower() for k in e.props}:
+                    return True
+        return False
+    for e in state.entities.values():
+        if n in {str(k).lower() for k in e.props}:
+            return True
+    return False
+
+
+def cond_motion(s: str, state=None) -> str:
     """'health falls under 2' -> 'health under 2'.
 
     A motion verb between a property and a comparator is grammar glue: the
@@ -125,10 +179,32 @@ def cond_motion(s: str) -> str:
     ('health_falls').  This generalises the pattern layer's fixed
     'drops|falls|goes + below' list to every verb of the MOTION class with
     every comparator.
+
+    Holdout-3 extensions (all guarded by real properties in scope):
+    * F3: 'temperature climbs over threshold' -> 'temperature over threshold'
+      when 'threshold' names a real property of an entity in scope;
+    * F2: 'health passes 9' -> 'health over 9' and 'health dips 4' ->
+      'health under 4' - the rising/falling halves of MOTION before a bare
+      number mean the comparator itself.
     """
-    if not ENABLED or not re.search(r"\b(?:below|under|above|over)\b", s):
+    if not ENABLED:
         return s
-    return _COND_MOTION.sub(r"\1 \2", s)
+    if re.search(r"\b(?:below|under|above|over)\b", s):
+        s = _COND_MOTION.sub(r"\1 \2", s)
+
+        def _pv(m):
+            return f"{m.group(1)} {m.group(2)} {m.group(3)}" if _real_prop(m.group(3), state) \
+                else m.group(0)
+        s = _COND_MOTION_PROPVAL.sub(_pv, s)
+
+    def _rise(m):
+        return f"{m.group(1)} over {m.group(2)}" if _real_prop(m.group(1), state) else m.group(0)
+
+    def _fall(m):
+        return f"{m.group(1)} under {m.group(2)}" if _real_prop(m.group(1), state) else m.group(0)
+    s = _COND_MOTION_BARE_RISE.sub(_rise, s)
+    s = _COND_MOTION_BARE_FALL.sub(_fall, s)
+    return s
 
 
 # --------------------------------------------------------------------- clause path
@@ -154,14 +230,36 @@ def rewrite(clause: str, state) -> str | None:
 
 def _r_modal_adj(t: str, state) -> str | None:
     # "knight wants to be fast" / "the lamp wants to be a bit brighter" -> "make ..."
+    # F4 (holdout-3): the hedge slot takes a STACK of hedges ("very very quick")
+    # and collapses it to its strongest member - the graph never guesses at an
+    # intensity it cannot represent.
     m = re.fullmatch(rf"(?P<t>(?:the\s+)?[\w' ]+?)\s+{_MODAL_RE}\s+(?:to\s+)?{_BE_RE}"
-                     rf"(?:\s+(?P<h>{_HEDGE}))?\s+(?P<a>[a-z]+)", t, re.I)
+                     rf"(?:\s+(?P<h>{_HEDGE}(?:\s+{_HEDGE})*))?\s+(?P<a>[a-z]+)", t, re.I)
     if not m:
         return None
     target, hedge, adj = m.group("t").strip(), m.group("h") or "", m.group("a").lower()
     if not _is_entity(target, state) or not _is_adjective(adj):
         return None
+    if hedge.strip():
+        hedge = _strongest_hedge(hedge)
     return " ".join(["make", target] + ([hedge.strip()] if hedge.strip() else []) + [adj])
+
+
+def _strongest_hedge(h: str) -> str:
+    """A stack of hedges collapses to its strongest member ('very very' ->
+    'very', 'rather super' -> 'super'): fuzzy's hedge exponents pick the max,
+    ties keep the first word - a deterministic choice."""
+    from . import fuzzy
+    best, best_e = "", -1.0
+    for m in re.finditer(rf"{_HEDGE}", h.lower()):
+        w = m.group(0)
+        try:
+            e = fuzzy.hedge(w)
+        except Exception:                                            # noqa: BLE001
+            e = 1.0
+        if e > best_e:
+            best, best_e = w, e
+    return best or h.strip()
 
 
 def _r_possessive_modal(t: str, state) -> str | None:
@@ -197,7 +295,25 @@ def _r_attr_modal(t: str, state) -> str | None:
     words = prop.split()
     if not words or not _is_entity(" ".join(words[:1]), state) or len(words) > 3:
         return None
+    if not _valueish(val):
+        # a bare word that is not a value ('armored') is an adjective the KB
+        # does not know - mapping it to a SET would invent a property
+        # ('to_armored') instead of refusing.  Never guess.
+        return None
     return f"set the {prop} to {val}"
+
+
+def _valueish(v: str) -> bool:
+    """A SET value the frames really accept: a number, a quoted string, or a
+    known colour word.  Guards _r_attr_modal's value slot - holdout-2 found the
+    unguarded slot turning 'wants to be armored' into 'to_armored: true'."""
+    v = v.strip()
+    if re.fullmatch(r"-?\d+(?:\.\d+)?", v):
+        return True
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+        return True
+    from .parser import COLORS                                  # lazy: parser imports grammar
+    return v.lower() in COLORS
 
 
 def _r_dub(t: str, state) -> str | None:
@@ -224,8 +340,15 @@ def _r_known_as(t: str, state) -> str | None:
 
 def _r_arithmetic(t: str, state) -> str | None:
     # "boost knight health by 5" -> "increase knight health by 5"
-    m = re.fullmatch(rf"(?:{_cls(INCREASE)}(?:\s+up)?|{_cls(DECREASE)}(?:\s+down)?)\s+(?:the\s+)?"
-                     rf"(?:(?P<o>\w+)'s\s+)?(?P<p>[\w ]{{1,40}}?)(?:\s+by\s+(?P<n>-?[\d.]+))?", t, re.I)
+    # The class joins MUST stay parenthesised: `(?:{classes})(?:\s+up)?`.
+    # Interpolating the bare join bound the optional particle to the *last*
+    # alternation word only ('boost|bump|hike|jack(?:\s+up)?'), so 'jack up X'
+    # parsed correctly or mis-parsed depending on tie order (holdout-2, A2).
+    # F1 (holdout-3): the particle may also be POSTPOSED - 'cut pump speed
+    # down by 20' - so the property slot refuses the particles and an optional
+    # particle group after it binds to the verb no matter its position.
+    m = re.fullmatch(rf"(?:(?:{_cls(INCREASE)})(?:\s+up)?|(?:{_cls(DECREASE)})(?:\s+down)?)\s+(?:the\s+)?"
+                     rf"(?:(?P<o>\w+)'s\s+)?(?P<p>[\w ]{{1,40}}?)(?:\s+(?P<pt>up|down))?(?:\s+by\s+(?P<n>-?[\d.]+))?", t, re.I)
     if not m:
         return None
     verb = t.split()[0].lower()

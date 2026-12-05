@@ -97,6 +97,19 @@ class RuleParser:
             res.clauses.append((text, "FIX", self.vocab.tokenize(text)))
             return res
 
+        # --- questions / equations / logic facts are whole-sentence SOLVE ops
+        # (must precede the behavior branch: "if x plus 3 equals 10, what is x"
+        # would otherwise be read as a behaviour rule)
+        try:
+            from . import solver
+            q = solver.question_op(text)
+        except Exception:
+            q = None
+        if q is not None:
+            res.ops.append(q)
+            res.clauses.append((text, "SOLVE", self.vocab.tokenize(text)))
+            return res
+
         # --- definitions (adaptive vocabulary) are whole-sentence
         d = self._parse_define(text)
         if d:
@@ -206,8 +219,9 @@ class RuleParser:
     # ================================================================ grammar-graph fallback
     def _wordish_props(self, ops: list[Op] | None, state: SystemState) -> bool:
         """A SET op whose keys are not properties but grammar-class glue
-        ("wants", "health_wants", "boost_health_by") is the classic silent
-        mis-parse: the pattern layer *succeeded* reading the wrong thing."""
+        ("wants", "health_wants", "boost_health_by", the ACTION_NOW wrapper's
+        "speed_down") is the classic silent mis-parse: the pattern layer
+        *succeeded* reading the wrong thing."""
         from . import grammar
         from .weights import known_props
         if not ops:
@@ -215,15 +229,25 @@ class RuleParser:
         valid = set(known_props())
         for e in state.entities.values():
             valid |= set(e.props)
+
+        def _wordish(k: str) -> bool:
+            return k not in valid and grammar.wordish_key(k)
+
         for op in ops:
             if op.action != "SET":
                 continue
             for k, v in (op.props or {}).items():
+                if k == "__act__" and isinstance(v, dict) and v.get("op") in ("set", "add", "toggle"):
+                    # the ACTION_NOW wrapper: the glued property hides inside the
+                    # action dict ('decrease pump speed down' -> prop 'speed_down')
+                    if _wordish(str(v.get("prop", ""))):
+                        return True
+                    continue
                 if k.startswith("__"):
                     continue
                 if grammar.modal_value(v):
                     return True
-                if k not in valid and grammar.wordish_key(k):
+                if _wordish(k):
                     return True
         return False
 
@@ -1224,7 +1248,7 @@ class RuleParser:
         m = re.match(r"^(?:if|when|while|but\s+only\s+if|only\s+if)\s+(.+?)(?:,|\bthen\b)\s*(.+)$", action_text.strip(), re.I) \
             or re.match(rf"^(?:if|when|while|only\s+if)\s+(.+?)\s+((?:{self._act_verbs()})\w*\b.*)$", action_text.strip(), re.I)
         if m:
-            extra = self._cond(m.group(1))
+            extra = self._cond(m.group(1), state)
             cond = f"({cond}) && ({extra})" if cond else extra
             action_text = m.group(2)
         owner = None
@@ -1294,14 +1318,14 @@ class RuleParser:
             if m and (m.group(2) or m.group(1)):
                 rest = (m.group(3) or "").strip()
                 rest = re.sub(r"^(?:if|when)\s+", "", rest)
-                return f"timer:{_to_ms(m.group(1), m.group(2) or 's')}", (self._cond(rest) if rest else None)
+                return f"timer:{_to_ms(m.group(1), m.group(2) or 's')}", (self._cond(rest, state) if rest else None)
             if re.match(r"^every\s+(frame|tick|update)", t.lower()):
                 return "update", None
         # key / button presses (checked before 'start' so an entity named "start" works)
         m = re.match(r"^(.+?)\s+and\s+(?:the\s+)?([\w ]+?)\s+(?:is|gets|was)?\s*(?:pressed|clicked|tapped|pushed)$", low)
         if m and not re.search(r"\b(pressed|clicked)\b", m.group(1)):
             key = ident(re.sub(r"\bkey\b|\bbutton\b", "", m.group(2)).strip()) or "any"
-            return f"input:{key}", self._cond(m.group(1))
+            return f"input:{key}", self._cond(m.group(1), state)
         m = re.match(r"^(?:the\s+)?([\w ]+?)\s+(?:key\s+|button\s+)?(?:is|gets|was)?\s*(pressed|clicked|tapped|pushed|released)$", low) \
             or re.match(r"^(?:pressing|clicking)\s+(?:the\s+)?([\w ]+)$", low) \
             or re.match(r"^(?:the\s+)?(?:player|user|i|you|someone|we)\s+(?:presses|press|hits?|pushes|push|clicks?|taps?|"
@@ -1340,7 +1364,7 @@ class RuleParser:
         if m:
             src = next((g for g in m.groups() if g), None)
             return f"message:{ident(src) if src else 'any'}", None
-        return "update", self._cond(low)
+        return "update", self._cond(low, state)
 
     def _kind_ref(self, phrase: str, state) -> str | None:
         """'a cone' / 'any enemy' / 'enemies' -> 'cone' when entities of that kind exist."""
@@ -1364,14 +1388,16 @@ class RuleParser:
         k = self._kind_ref(p, state)
         return f"*{k}" if k and sum(1 for x in state.entities.values() if x.kind == k) > 1 else (k or None)
 
-    def _cond(self, s: str) -> str:
+    def _cond(self, s: str, state: SystemState | None = None) -> str:
         s = " " + s.lower().strip() + " "
         s = re.sub(r"(\w+)'s\s+(\w+)", r"\1.\2", s)
         s = re.sub(r"\b(\w+)\s+of\s+(?:the\s+)?(\w+)\b", r"\2.\1", s)
-        # grammar graph: a motion verb between a property and a comparator is glue
-        # ("health falls under 2"), never a compound property ("health_falls < 2")
+        # grammar graph: a motion verb between a property and a comparator (or a
+        # bare number) is glue ("health falls under 2", "health passes 9"),
+        # never a compound property ("health_falls < 2"); the state-guarded
+        # holdout-3 rules only fire on real properties of entities in scope
         from . import grammar
-        s = grammar.cond_motion(s)
+        s = grammar.cond_motion(s, state)
         s = self._fuzzy_cond(s)
         # "x is between 20 and 80"
         s = re.sub(r"([\w.]+)\s+(?:is\s+)?between\s+(-?[\d.]+)\s+and\s+(-?[\d.]+)",
@@ -1606,6 +1632,13 @@ class RuleParser:
         from . import grammar
         canon = grammar.action(p)
         if canon and canon != p.strip():
+            a, who = self._action(canon, state)
+            return a, who
+        # F5 (holdout-3): the do-clause path consults the same clause-level
+        # fallback as plain clauses - 'every 500 ms, hike leds by 1' re-reads
+        # through the rule graph ('increase leds by 1') instead of raising.
+        canon = grammar.rewrite(p, state)
+        if canon and canon.strip() != p.strip():
             a, who = self._action(canon, state)
             return a, who
         raise ValueError(f"unknown action '{p}'")

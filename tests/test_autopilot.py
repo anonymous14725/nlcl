@@ -1,4 +1,4 @@
-"""Autopilot: NLCL improves its own rules - sized to the machine, gated, reversible, and never edits code."""
+"""Autopilot: NLCL improves its own rules - sized to the machine, gated, reversible; code changes go through the agent's test-gated self-repair."""
 import hashlib
 import itertools
 import os
@@ -200,10 +200,11 @@ class Schedule(Base):
         self.assertIn("schtasks /Create /SC HOURLY /MO 12", c["windows (Task Scheduler)"])
         self.assertIn("--minutes 10", c["linux (cron)"])
 
-    def test_diagnose_writes_a_report_and_says_code_is_not_edited(self):
+    def test_diagnose_report_points_at_the_gated_self_repair(self):
         path = Path(ap.diagnose(run_tests=False))
         self.assertTrue(path.exists())
-        self.assertIn("Code is never changed automatically", path.read_text())
+        self.assertIn("test-gated pipeline", path.read_text())
+        self.assertIn("rollback", path.read_text())
 
 
 def source_hash() -> str:

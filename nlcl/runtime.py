@@ -24,6 +24,7 @@ from . import oscmd
 from . import weights as wmod
 from .knowledge import Knowledge
 from .parser import RuleParser, apply_rewrites
+from .solver import Solver
 from .shell import ShellParser
 from .weights import Candidate
 from .tokens import ATOMIC, Vocabulary
@@ -47,6 +48,9 @@ Talk to the system in natural language, e.g.
   create a python dashboard
   connect the sensor to the dashboard via serial every 2 seconds
   create a 3d scene called twin  /  connect the dashboard to the twin
+  ask a math or logic question: what is the sum of the first 10 squares
+  if x plus 3 equals 10, what is x   (logic; also: ali is older than sara)
+  the average age of ali sara and nima   (needs facts: ali is 41 years old, ...)
   define patrol(d) as move it by d 0 0 then move it by -d 0 0
   build it   /   run it   /   undo   /   show
   fix main.py: it crashes when the list is empty      (any existing file or folder)
@@ -56,18 +60,23 @@ Commands:
   :help :show :ir :trace on|off :build [dir] :run [domain] :files
   :save [file] :load file :new [name] :undo :domains :vocab
   :fix <file|folder|module|entity>[: what is wrong]   :fix undo   :check <target>
-  :teach <word> <TOKEN>   :forget <word>   :accept (accept proposed vocabulary)
+  :teach <word> <TOKEN>   :teach <word> means <APL notation>   :forget <word>   :accept (accept proposed vocabulary)
+  :solve [facts|taught]  (logic facts and taught math words of the solver)
   :why (weights of the last sentence)   :threshold <execute-at> [<ask-below>]   :cd <folder>
   :kb [stats | <prolog query> | export file.pl | forget <words>]   :train   :test
   :module new|say|show|check|train|test|enable|disable|list|remove   (write your own module in English)
-  :auto status|plan|cycle|bench|rollback|schedule|diagnose   (NLCL improves its own rules, sized to this machine)
+  :auto status|plan|cycle|agent|selfrepair|bench|rollback [code]|schedule|diagnose   (NLCL improves its own rules AND - gated - its own code)
   :backend [status|auto|off|<name>]   :mode rules|hybrid|llm   :quit"""
 
 
 class Session:
     def __init__(self, project: str = "project", backend: str | None = None, mode: str = "hybrid",
                  outdir: str | Path | None = None, vocab_path: str | Path | None = None,
-                 trace: bool = False, auto_yes: bool = False, kb: Knowledge | None = None):
+                 trace: bool = False, auto_yes: bool = True, kb: Knowledge | None = None):
+        # auto_yes=True is the SAFE AUTO-APPROVE default the developer asked for:
+        # vocabulary proposals, teaches and fixes apply without a confirmation round
+        # (they are dry-run validated and reversible anyway), while DESTRUCTIVE
+        # file-system intents keep their own gate regardless of it (see _shell).
         self.modules = modreg.load_modules()
         self._shared_kb = kb
         self.state = SystemState(project)
@@ -75,6 +84,7 @@ class Session:
         self.vocab.register_domains(self.modules)
         self.rules = RuleParser(self.vocab, self.modules)
         self.interp = Interpreter(self.state)
+        self.solver = Solver()          # SOLVE action: APL array layer + Prolog logic layer
         self.mode = mode
         self.trace = trace
         self.auto_yes = auto_yes
@@ -249,6 +259,16 @@ class Session:
                     self.confirm = (cand, new_text, ("learn", old, new))
                     return out + [f"? Did you mean '{new}' for '{old}'?  ->  {cand.summary()}  (weight {w:.2f})",
                                   "  yes = do it and remember the word, no = cancel"]
+            # the graph recognizer (the retired concept layer's replacement) proposes,
+            # never executes: below its threshold it says 'ask' and the parser never sees it
+            try:
+                from . import agent as _agent
+                r = _agent.graph().canonicalize(text)
+                if r["decision"] == "use" and r["canonical"].strip() != text.strip().lower():
+                    out.append(f"  [graph] read as: {r['canonical']}   (confidence {r['confidence']})")
+                    return out + self.process(r["canonical"])
+            except Exception:                                          # noqa: BLE001 - the graph must never break a session
+                pass
             msg = "; ".join(pr.errors) if pr.errors else "I could not understand that."
             out.append(f"? {msg}")
             if pr.unknown:
@@ -282,6 +302,9 @@ class Session:
             return out + [f"? Not sure (weight {best.score:.2f}; {wmod.explain(best.features, self.kb.params())}).",
                           f"  I understood: {best.summary()}",
                           "  Do it? (yes / no - or just type the sentence differently)"]
+        if d == "ask" and self.auto_yes:
+            out.append(f"  (auto-approved below-threshold reading, weight {best.score:.2f}: {best.summary()} - "
+                        "rewrite it if this is not what you meant)")
         if d == "execute_shown":
             out.append(f"  (weight {best.score:.2f}) understood as: {best.summary()}")
         return out + self._execute(pr.ops, text)
@@ -365,9 +388,10 @@ class Session:
         out += d.lines()
         if d.empty:
             return out + ["  nothing would change - not applied"]
-        if self.kb.needs_confirmation(intent) and not self.auto_yes:
+        if self.kb.needs_confirmation(intent):
             if not self.interactive:
-                return out + ["  not applied: this changes or deletes files (run the script with --yes to allow)"]
+                return out + ["  not applied: this changes or deletes files (destructive intents always ask; "
+                               "run interactively to confirm)"]
             self.confirm = (cand, cand.text)
             return out + ["? Apply these changes to the real folder? (yes / no)"]
         return out + self._shell_commit(cand)
@@ -486,6 +510,8 @@ class Session:
             return self.define(op)
         if a == "FIX":
             return self.fix(op.text or "", check_only=op.props.get("mode") == "check")
+        if a == "SOLVE":
+            return self.solver.execute(op)
         if a == "HELP":
             return [HELP]
         return []
@@ -785,16 +811,31 @@ class Session:
                 ap.bench_words(int(num("words", 20000)), log=lambda m: out.append("  " + m))
                 return out
             if sub == "rollback":
+                if "code" in arg:
+                    from . import agent as _agent
+                    return ["  " + _agent.rollback_code()]
                 msg = ap.rollback()
                 self._reload_modules()
                 return ["  " + msg]
+            if sub in ("agent",):
+                out: list[str] = []
+                from . import agent as _agent
+                _agent.cycle(num("minutes", 8), "force" in arg, log=lambda m: out.append("  " + m))
+                self._reload_modules()
+                return out
+            if sub in ("selfrepair", "repair"):
+                out = []
+                from . import agent as _agent
+                rec = _agent.self_repair(log=lambda m: out.append("  " + m))
+                return out + [f"  self-repair: {rec}"]
             if sub == "schedule":
                 cmds = ap.schedule_commands(num("every", 24), num("minutes", 20))
                 return ["  run one of these yourself (NLCL does not install anything):"] + \
                        [f"  [{k}]\n    " + v.replace("\n", "\n    ") for k, v in cmds.items()]
             if sub == "diagnose":
                 return ["  wrote " + ap.diagnose(run_tests="tests" in arg)]
-            return ["  usage: :auto status | plan | cycle [minutes=N force] | bench [words=N] | rollback | schedule [every=H minutes=M] | diagnose [tests]"]
+            return ["  usage: :auto status | plan | cycle [minutes=N force] | agent [minutes=N force] | bench [words=N] | "
+                    "selfrepair | rollback [code] | schedule [every=H minutes=M] | diagnose [tests]"]
         except Exception as e:                                       # noqa: BLE001
             return [f"  autopilot error: {e}"]
 
@@ -858,12 +899,28 @@ class Session:
         if cmd == "vocab":
             return [self.vocab.describe()]
         if cmd == "teach":
+            if len(args) >= 2 and args[1].strip().startswith("means"):
+                notation = args[1].strip()[len("means"):].strip()
+                return self.solver.teach(args[0], notation)
             if len(args) < 2:
-                return ["  usage: :teach <word> <TOKEN or known word>"]
+                return ["  usage: :teach <word> <TOKEN>   or   :teach <word> means <notation>",
+                        "  e.g. :teach average means (+/v)÷⍴v   (v = the numbers, dry-run validated)"]
             try:
                 return [f"  learned: '{args[0]}' = {self.vocab.learn_word(args[0], args[1])}"]
             except ValueError as e:
                 return [f"? {e}"]
+        if cmd == "solve":
+            out = ["  solver: array layer (APL subset, nlcl/minipl.py) + logic layer (Prolog, nlcl/prolog.py)"]
+            what = (args[0].lower() if args else "")
+            ages = self.solver.p.facts("age", 2)
+            olders = self.solver.p.facts("older", 2)
+            if not what or what in ("facts", "f"):
+                out += [f"  age: {', '.join(f'{n}={a}' for n, a in ages) if ages else '  (none)'}",
+                        f"  older: {', '.join(f'{a}>{b}' for a, b in olders) if olders else '  (none)'}"]
+            if not what or what in ("taught", "words", "t"):
+                from .solver import TAUGHT
+                out += [f"  taught: {', '.join(f'{w} = {n}' for w, n in TAUGHT.items()) if TAUGHT else '  (none)'}"]
+            return out
         if cmd == "forget":
             return [f"  forgot {args[0]}" if args and self.vocab.forget(args[0]) else "  not found"]
         if cmd == "accept":

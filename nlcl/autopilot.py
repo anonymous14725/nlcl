@@ -19,8 +19,12 @@ One cycle (python -m nlcl.autopilot cycle  /  :auto cycle):
                 bisected: culprits are quarantined, the safe subset is kept
     7 commit    atomic, with a backup (:auto rollback undoes it) and a history record
 
-It does NOT edit its own code: a code defect is only *diagnosed* (failing tests, offending rule, last change)
-into diagnosis.md for a human or the confirmed `fix` flow.  Words it has no meaning for are listed, never guessed.
+It does not edit its own code *by itself*: a code defect is *diagnosed* (failing
+tests, offending rule, last change) into diagnosis.md, and the AGENT layer
+(nlcl/agent.py: self_repair) then acts on it autonomously - but only through
+the test gate: a patch is applied on a copy first and committed only if the
+whole unit suite goes green there, atomically, backed up, and rollback-able.
+Words it has no meaning for are listed, never guessed.
 """
 from __future__ import annotations
 
@@ -765,9 +769,13 @@ def _chunks(it: Iterator, size: int) -> Iterator[list]:
         yield buf
 
 
-# ===================================================================================== diagnosis (code is never edited)
+# ===================================================================================== diagnosis + gated self-repair
 def diagnose(run_tests: bool = True, log=print) -> str:
-    """Write diagnosis.md: failing tests, the rules involved, recent change.  A human (or the confirmed fix flow) acts on it."""
+    """Write diagnosis.md: failing tests, the rules involved, recent change.
+
+    The agent then acts on it itself: ':auto selfrepair' applies candidate patches
+    on a copy of the tree and commits only what makes the suite green (atomic,
+    backed up, rollback-able with ':auto rollback code')."""
     import subprocess
     lines = ["# Autopilot diagnosis", f"_{time.strftime('%Y-%m-%d %H:%M:%S')}_", ""]
     if run_tests:
@@ -791,7 +799,10 @@ def diagnose(run_tests: bool = True, log=print) -> str:
             lines.append("Rules that caused failures: " + ", ".join(f"`{a}` -> `{b}`" for a, b in last["switched_off"] + last["rejected_culprits"]))
         if last["unlabeled_words"]:
             lines.append("Words without a sentence frame (need a human): " + ", ".join(last["unlabeled_words"]))
-    lines += ["", "Code is never changed automatically. Use `:fix <file>: <what is wrong>` (asks before writing) for a code defect."]
+    lines += ["", "Code IS changed by the agent now - but only through the test-gated pipeline: run `:auto selfrepair`",
+             "to apply candidate patches on a copy first; a patch is committed only if the unit tests go green there",
+             "(atomic, backed up to nlcl_auto/code_backups, rollback with `:auto rollback code`).",
+             "The `:fix <file>: <what is wrong>` flow (now auto-approving) remains for code the developer points at."]
     path = state_dir() / "diagnosis.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines), encoding="utf-8")
@@ -818,12 +829,21 @@ def schedule_commands(every_hours: float = 24, minutes: float = 20) -> dict[str,
 def main(argv: list[str] | None = None) -> int:
     import argparse
     ap = argparse.ArgumentParser(prog="python -m nlcl.autopilot", description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", choices=["cycle", "daemon", "bench", "status", "rollback", "diagnose", "plan", "schedule"])
+    ap.add_argument("cmd", choices=["cycle", "daemon", "bench", "status", "rollback", "diagnose", "plan", "schedule",
+                                     "agent", "selfrepair"])
     ap.add_argument("--minutes", type=float, default=20)
     ap.add_argument("--every-hours", type=float, default=24)
     ap.add_argument("--words", type=int, default=20000, help="sentences for `bench`")
     ap.add_argument("--force", action="store_true", help="ignore the idle check")
     a = ap.parse_args(argv)
+    if a.cmd == "agent":
+        from .agent import cycle as agent_cycle
+        return agent_cycle(a.minutes, a.force) or 0
+    if a.cmd == "selfrepair":
+        from .agent import self_repair
+        rec = self_repair()
+        print(f"self-repair: {rec}")
+        return 0
     if a.cmd == "cycle":
         run_cycle(a.minutes, a.force)
     elif a.cmd == "daemon":

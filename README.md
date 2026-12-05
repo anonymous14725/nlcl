@@ -70,6 +70,27 @@ BEHAVIOR(target=hero, behavior={"on": "update", "if": "health < 1", "do": [{"op"
 CONNECT(target=temp, dst=monitor, via=http, properties={"fields": ["temperature"], "interval_ms": 2000})
 ```
 
+## Command line
+
+Everything is reachable from `python -m nlcl`. The classic `python -m nlcl.<module>` forms still work and are equivalent.
+
+```bash
+python -m nlcl                                   # interactive session
+python -m nlcl script.nl [--build|--run]         # run a script of instructions
+python -m nlcl -c "create a python dashboard"    # one or more instructions (repeatable)
+
+python -m nlcl concept "please spin up a game villain called gafolog"   # graph recognizer (deterministic, offline)
+python -m nlcl concept --demo | --selftest | --json
+python -m nlcl agent graph|recognize|cycle|selfrepair|rollback|selftest|demo|status   # autonomous agent (docs/AGENT.md)
+python -m nlcl selftest                          # domain-level self-test (5 pre-registered families)
+python -m nlcl auto status|plan|cycle|agent|selfrepair|bench|rollback|diagnose|schedule   # autopilot + agent (docs/AUTOPILOT.md)
+python -m nlcl bench [--backend off|auto] [--quick] [--sample N]        # reproducible benchmark
+python -m nlcl bench lockbox                     # re-pin the test-split digest
+```
+
+Inside the interactive session the same tools are available as `:concept <sentence>`, `:agent <cmd>`, `:selftest`, `:bench [options]`
+and `:auto <cmd>`. A file named like a sub-command (for example `concept`) is still run as a script.
+
 ## Architecture
 
 NLCL combines three vocabulary mechanisms:
@@ -86,6 +107,7 @@ The interpreter applies operations to a persistent state and asks for clarificat
 |---|---|---|
 | Parser | `nlcl/parser.py` | Offline English rule parser |
 | Grammar graph | `nlcl/grammar.py` | Vocabulary + rule-graph fallback for phrasings the frames miss (docs/GRAMMAR.md) |
+| Autonomous agent | `nlcl/agent.py` | Word/sentence graphs, APL detection keys, sentence generator, beam search, gated self-repair (docs/AGENT.md) |
 | IR and interpreter | `nlcl/ir.py`, `nlcl/interpreter.py` | State, operations, and interpretation |
 | Knowledge base | `nlcl/kb/`, `nlcl/knowledge.py` | Ontology, reliability, and learned facts |
 | Learning and weighting | `nlcl/learn.py`, `nlcl/weights.py` | Learn rewrite rules and calibrate confidence |
@@ -214,6 +236,38 @@ To attempt the language-model comparisons, configure a supported backend and run
 ```bash
 python -m nlcl.bench --backend auto
 ```
+
+## The autonomous agent layer
+
+`nlcl/agent.py` (docs/AGENT.md) is the project's autonomous layer.  It replaced the
+retired torch concept transformer with a **deterministic word/sentence graph**, and
+added the capabilities the developer asked for:
+
+* **graphs words and sentences** — a word graph (every known word, its class and
+  meaning) and a sentence-transition graph learned from the TRAIN split only;
+* **generates sentences** — labelled training sentences are *generated* by walking
+  the graph (the generator the autopilot trains from), plus SOLVE questions from
+  the **APL detection keys** (`nlcl/kb/apl_keys.tsv`: sum→`+/v`, average→`(+/v)÷⍴v`,
+  iota→`⍳n`, …), every key dry-run validated against the array kernel and refused
+  if it would collide with a command word;
+* **predicts its own paths and searches** — candidate actions are scored by dry-run
+  measurement (the agent *simulates* each path before taking it), searched with beam
+  search, and gated exactly like the autopilot;
+* **applies the best path to itself** — its rules as before, and its own Python code
+  through a test-gated self-repair pipeline (`:auto selfrepair`): a patch is applied
+  on a copy first, committed only if the unit suite goes green there, atomically,
+  backed up, and rollback-able (`:auto rollback code`).  The diagnosis report now
+  says so instead of "code is never changed automatically";
+* **safe auto-approve** — `Session(auto_yes=True)` is the default (vocabulary,
+  teaches and fixes apply without a confirmation round), while destructive
+  file-system intents keep their confirmation gate regardless.  `--confirm`
+  restores the asking behaviour.
+
+Try:
+
+    python -m nlcl agent graph
+    python -m nlcl concept "please spin up a game villain called gafolog"
+    python -m nlcl agent selftest
 
 ## REPL commands
 

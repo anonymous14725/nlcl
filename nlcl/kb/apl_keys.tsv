@@ -1,0 +1,39 @@
+# APL detection keys for NLCL's agent (nlcl/agent.py).
+#
+# Each row:   word <TAB> APL notation
+#
+# The notation is the meaning of the word over a vector `v` (the numbers the
+# user lists) or a count `n`.  Every row is DRY-RUN VALIDATED against the
+# array kernel (nlcl/minipl.py) on a probe vector BEFORE it is accepted -
+# the same validate-before-accept discipline as ':teach'.  A row whose
+# notation does not evaluate is skipped at load time, never guessed.
+#
+# These words are the closed KEY SET the sentence graph uses to recognize
+# SOLVE questions: when one of them appears, the sentence is routed to the
+# array engine with this notation.
+#
+# Notation is restricted to the minipl subset: numbers, + - * / ( ) and the
+# glyphs below, evaluated right-to-left with no precedence.
+#
+# verb glyphs available:  + - * / | ⍳ ⍴ ⌈ ⌊ ÷ × (see nlcl/minipl.py)
+sum	+/v
+total	+/v
+product	×/v
+average	(+ /v)÷⍴v
+mean	(+ /v)÷⍴v
+maximum	⌈/v
+max	⌈/v
+minimum	⌊/v
+min	⌊/v
+count	⍴v
+length	⍴v
+tally	⍴v
+range	⍳n
+iota	⍳n
+double	2×v
+halve	v÷2
+square	v*2
+squares	(v)*2
+negate	-v
+reciprocal	1÷v
+triple	3×v

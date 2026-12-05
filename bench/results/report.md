@@ -1,4 +1,4 @@
-# NLCL benchmark report (2026-12-03 13:31)
+# NLCL benchmark report (2026-12-05 03:17)
 
 Test split locked (sha256 `a8639957471c`.., see bench/lockbox.txt); the autopilot gates on development data only and cannot read this split.
 
@@ -18,7 +18,7 @@ Held-out sentences only (never used for training). Correct = same resulting syst
 | all paraphrases of an intent right | 0.3556 | 0.4 |
 | calibration error of the weight (ECE, lower is better) | 0.2089 | 0.0994 |
 | weight separates right/wrong (AUROC) | 0.8685 | 0.8651 |
-| median latency per sentence (ms) | 0.79 | 0.9 |
+| median latency per sentence (ms) | 0.77 | 1.03 |
 
 ## Risk / coverage of the trained weight
 
@@ -49,7 +49,7 @@ Executing only sentences whose weight reaches the threshold (the rest are asked 
 |---|---|
 | same file-system effect as the meant command | 0.6216 |
 | executed with the wrong effect | 0.0 |
-| generated bash + PowerShell verified in a sandbox | 25/46 |
+| generated bash + PowerShell verified in a sandbox | 21/46 |
 | files changed/deleted without showing a diff first | 0 |
 
 ## Determinism
@@ -58,12 +58,12 @@ Identical interpretation on every repeated run: nlcl: 184/184
 
 ## Cost
 
-NLCL offline: 0 tokens, median 0.9 ms per sentence.
+NLCL offline: 0 tokens, median 1.03 ms per sentence.
 
 ## What the trained interpreter learned (Prolog facts)
 
 ```prolog
-% NLCL learned knowledge - written 2026-12-03 13:32:28
+% NLCL learned knowledge - written 2026-12-05 03:17:57
 % (plain Prolog facts: edit, delete or load them in SWI-Prolog)
 
 % rewrite/3

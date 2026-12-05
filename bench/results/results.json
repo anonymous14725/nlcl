@@ -1,5 +1,5 @@
 {
- "date": "2026-12-03 13:31",
+ "date": "2026-12-05 03:17",
  "lockbox_sha256": "a8639957471c67e4d0061a0f49c6967e70480eb578378f6f53a43bfc632fe575",
  "systems": {
   "nlcl-untrained": {
@@ -10,7 +10,7 @@
    "silent_error_rate": 0.2446,
    "asked": 16,
    "nonsense_caught": "1/17",
-   "median_ms": 0.79,
+   "median_ms": 0.77,
    "calibration_ece": 0.2089,
    "calibration_brier": 0.1991,
    "calibration_auroc": 0.8685,
@@ -24,7 +24,7 @@
    "silent_error_rate": 0.1304,
    "asked": 33,
    "nonsense_caught": "13/17",
-   "median_ms": 0.9,
+   "median_ms": 1.03,
    "calibration_ece": 0.0994,
    "calibration_brier": 0.1088,
    "calibration_auroc": 0.8651,
@@ -41,7 +41,7 @@
    "silent_error_rate": 0.2446,
    "asked": 16,
    "nonsense_caught": "1/17",
-   "median_ms": 0.74,
+   "median_ms": 0.79,
    "calibration_ece": 0.2089,
    "calibration_brier": 0.1991,
    "calibration_auroc": 0.8685,
@@ -56,7 +56,7 @@
    "silent_error_rate": 0.163,
    "asked": 31,
    "nonsense_caught": "12/17",
-   "median_ms": 1.0,
+   "median_ms": 1.04,
    "calibration_ece": 0.1435,
    "calibration_brier": 0.1381,
    "calibration_auroc": 0.8442,
@@ -71,7 +71,7 @@
    "silent_error_rate": 0.1359,
    "asked": 35,
    "nonsense_caught": "13/17",
-   "median_ms": 0.9,
+   "median_ms": 1.03,
    "calibration_ece": 0.1132,
    "calibration_brier": 0.1215,
    "calibration_auroc": 0.8721,
@@ -86,7 +86,7 @@
    "silent_error_rate": 0.1359,
    "asked": 33,
    "nonsense_caught": "13/17",
-   "median_ms": 0.94,
+   "median_ms": 1.04,
    "calibration_ece": 0.0894,
    "calibration_brier": 0.1162,
    "calibration_auroc": 0.8717,
@@ -97,7 +97,7 @@
  "notes": [
   "llm-direct and nlcl+teacher were NOT run: no language-model backend (set a free API key, see ':backend status', then run again)."
  ],
- "learned_kb": "% NLCL learned knowledge - written 2026-12-03 13:32:28\n% (plain Prolog facts: edit, delete or load them in SWI-Prolog)\n\n% rewrite/3\nrewrite(['store\\'s'],[store],1).\nrewrite([little],[],1).\nrewrite([the,game],[],1).\nrewrite([to,be],[],3).\n\n% reliability/3\nreliability(frame(behavior),23,1).\nreliability(frame(connect_to),2,0).\nreliability(frame(create_object),25,3).\nreliability(frame(delete_object),6,1).\nreliability(frame(move_object),0,1).\nreliability(frame(rename_object),2,0).\nreliability(frame(set_property),27,17).\nreliability(frame(special),14,0).\nreliability(intent(archive),3,0).\nreliability(intent(copy),3,0).\nreliability(intent(count_files),3,0).\nreliability(intent(count_lines),3,0).\nreliability(intent(delete),4,0).\nreliability(intent(list_files),3,0).\nreliability(intent(make_dir),4,0).\nreliability(intent(move),3,0).\nreliability(intent(replace_text),3,0).\nreliability(intent(search_text),3,0).\nreliability(intent(show_file),3,0).\n\n% param/2\nparam(bias,-1.009574).\nparam(coverage,2.342056).\nparam(dry_errors,-2.522141).\nparam(errors,-2.2).\nparam(frame_rel,0.764053).\nparam(fuzzy,-0.9).\nparam(inferred,-0.213535).\nparam(llm,0.4).\nparam(missing_paths,-1.8).\nparam(n_ops,-0.207944).\nparam(notes,-0.671241).\nparam(novel,-2.218163).\nparam(question,-0.6).\nparam(reliability,0.992584).\nparam(shell,1.124159).\nparam(unknown,-0.9).\nparam(verbless,-1.422854).\nparam(warnings,-0.25).\n\n",
+ "learned_kb": "% NLCL learned knowledge - written 2026-12-05 03:17:57\n% (plain Prolog facts: edit, delete or load them in SWI-Prolog)\n\n% rewrite/3\nrewrite(['store\\'s'],[store],1).\nrewrite([little],[],1).\nrewrite([the,game],[],1).\nrewrite([to,be],[],3).\n\n% reliability/3\nreliability(frame(behavior),23,1).\nreliability(frame(connect_to),2,0).\nreliability(frame(create_object),25,3).\nreliability(frame(delete_object),6,1).\nreliability(frame(move_object),0,1).\nreliability(frame(rename_object),2,0).\nreliability(frame(set_property),27,17).\nreliability(frame(special),14,0).\nreliability(intent(archive),3,0).\nreliability(intent(copy),3,0).\nreliability(intent(count_files),3,0).\nreliability(intent(count_lines),3,0).\nreliability(intent(delete),4,0).\nreliability(intent(list_files),3,0).\nreliability(intent(make_dir),4,0).\nreliability(intent(move),3,0).\nreliability(intent(replace_text),3,0).\nreliability(intent(search_text),3,0).\nreliability(intent(show_file),3,0).\n\n% param/2\nparam(bias,-1.009574).\nparam(coverage,2.342056).\nparam(dry_errors,-2.522141).\nparam(errors,-2.2).\nparam(frame_rel,0.764053).\nparam(fuzzy,-0.9).\nparam(inferred,-0.213535).\nparam(llm,0.4).\nparam(missing_paths,-1.8).\nparam(n_ops,-0.207944).\nparam(notes,-0.671241).\nparam(novel,-2.218163).\nparam(question,-0.6).\nparam(reliability,0.992584).\nparam(shell,1.124159).\nparam(unknown,-0.9).\nparam(verbless,-1.422854).\nparam(warnings,-0.25).\n\n",
  "selective": [
   {
    "threshold": 0.0,
@@ -151,7 +151,7 @@
    "sentences": 37,
    "effect_accuracy": 0.6216,
    "silent_error_rate": 0.0,
-   "commands_verified": "25/46",
+   "commands_verified": "21/46",
    "unconfirmed_destructive_actions": 0,
    "rows": [
     {
@@ -417,7 +417,7 @@
   }
  },
  "cost": {
-  "nlcl_median_ms": 0.9,
+  "nlcl_median_ms": 1.03,
   "nlcl_tokens": 0
  }
 }
