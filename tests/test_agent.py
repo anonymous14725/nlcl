@@ -253,6 +253,238 @@ class SelfRepair(unittest.TestCase):
         self.assertFalse(rec["repaired"])
 
 
+class CycleDiagnostics(unittest.TestCase):
+    """The cycle must explain its own zeros: 0 candidates, 0 paths, a broken test runner."""
+
+    def test_solve_verification_reproduces_iota_too(self):
+        rows = agent.graph().generate_solve(12)
+        self.assertEqual(len(rows), 12)
+        # iota's notation holds the n placeholder (count of indices); the verifier
+        # must substitute both v and n, or it wrongly reports 11/12
+        self.assertEqual(agent.verify_solve(rows), len(rows))
+
+    def test_beam_search_says_why_nothing_was_explored(self):
+        cap: list = []
+        best, explored = agent.beam_search([], lambda p: 0.0, lambda s: True, log=cap.append)
+        self.assertEqual(best, [])
+        self.assertEqual(explored, [])
+        self.assertIn("no candidate actions", " ".join(cap))
+
+        cap = []
+        import time
+        agent.beam_search([agent.Action("rule", (["a"], ["x"]), "a")], lambda p: 1.0, lambda s: True,
+                           deadline=time.time() - 5, log=cap.append)
+        self.assertIn("time budget", " ".join(cap))
+
+    def test_run_tests_discovers_the_suite_with_or_without_a_package_init(self):
+        import tempfile as tf
+        for with_init in (True, False):
+            with tf.TemporaryDirectory(prefix="nlrt_") as td:
+                root = Path(td)
+                (root / "tests").mkdir()
+                if with_init:
+                    (root / "tests" / "__init__.py").write_text("", encoding="utf-8")
+                (root / "tests" / "test_nothing.py").write_text(
+                    "import unittest\n\n\nclass T(unittest.TestCase):\n"
+                    "    def test_ok(self):\n        self.assertTrue(True)\n", encoding="utf-8")
+                res = agent.run_tests(None, root=root)
+                self.assertTrue(res["ok"], (with_init, res))
+
+    def test_self_repair_reports_a_broken_runner_instead_of_zero_fails(self):
+        import tempfile as tf
+        with tf.TemporaryDirectory(prefix="nlbr_") as td:
+            root = Path(td)          # an empty root: no tests/ at all
+            cap: list = []
+            rec = agent.self_repair(root=root, log=cap.append)
+            # no tests/ at all: the run cannot even start - it must say so, not "0 failing test(s)"
+            self.assertFalse(rec["repaired"])
+            self.assertIn("test runner broken", rec["reason"])
+            self.assertTrue(any("without printing any FAIL/ERROR" in m for m in cap), cap)
+
+
+class DeveloperDialog(unittest.TestCase):
+    """hear(): the agent listens to the developer, understands the statement,
+    and writes the learning into its OWN domain files - validate-before-accept,
+    test-gated, atomically, restorable."""
+
+    SANDBOX = None
+
+    @classmethod
+    def setUpClass(cls):
+        cls.SANDBOX = Path(tempfile.mkdtemp(prefix="nlcl_hear_"))
+        shutil.copytree(Path(agent.__file__).resolve().parent.parent, cls.SANDBOX,
+                        ignore=shutil.ignore_patterns(".git", "__pycache__", "node_modules", ".nlcl_backup",
+                                                      ".venv", "venv", "build_out", ".pio", "nlcl_auto",
+                                                      "screenshots", "build", ".pytest_cache"),
+                        dirs_exist_ok=True)
+        agent.set_root(cls.SANDBOX)
+        os.environ["NLCL_AUTO_DIR"] = str(cls.SANDBOX / "nlcl_auto")
+
+    @classmethod
+    def tearDownClass(cls):
+        agent.set_root(None)
+        os.environ.pop("NLCL_AUTO_DIR", None)
+        shutil.rmtree(cls.SANDBOX, ignore_errors=True)
+
+    def tearDown(self):
+        from nlcl import autopilot as ap
+        from nlcl import lexicon
+        lexicon.USER.pop(ap.AUTO, None)
+        lexicon.QUARANTINE.clear()
+        ap.PARAMS.clear()
+        ap._CANON_OK.clear()
+        ap._EV = None
+
+    def test_a_new_word_is_written_into_the_domain_and_rolls_back(self):
+        out = []
+        rec = agent.hear('learn word "zapp" means delete', tests=[], log=out.append)
+        self.assertEqual(rec["learned"], 1, (rec, out))
+        tsv = self.SANDBOX / "nlcl" / "kb" / "lexicon" / "verb.tsv"
+        self.assertIn("zapp\tdelete", tsv.read_text(encoding="utf-8"))
+        journal = self.SANDBOX / "nlcl_auto" / "kb_patches.jsonl"
+        self.assertTrue(journal.exists())
+        self.assertEqual(json.loads(journal.read_text().splitlines()[-1])["what"]["word"], "zapp")
+        msg = agent.rollback_kb(root=self.SANDBOX)
+        self.assertIn("restored", msg)
+        self.assertNotIn("zapp\tdelete", tsv.read_text(encoding="utf-8"))
+
+    def test_an_apl_key_is_written_and_validated(self):
+        rec = agent.hear('learn apl key "sigma" is +/v', tests=[], log=lambda m: None)
+        self.assertEqual(rec["learned"], 1, rec)
+        self.assertIn("sigma\t+/v", (self.SANDBOX / "nlcl" / "kb" / "apl_keys.tsv").read_text(encoding="utf-8"))
+
+    def test_a_sentence_it_already_understands_is_not_learned(self):
+        r = agent.hear("please deploy a game coin named zuvofa", tests=[], log=lambda m: None)
+        self.assertEqual(r["learned"], 0)
+        self.assertEqual(r["understood"], "create a game coin called zuvofa")
+        self.assertEqual(r["decision"], "use")
+
+    def test_refusals_carry_reasons(self):
+        r1 = agent.hear('learn word "foe" means enemy', tests=[], log=lambda m: None)
+        self.assertEqual(r1["learned"], 0)
+        self.assertIn("already knows", r1["refused"])
+        r2 = agent.hear('learn word "five" means create', tests=[], log=lambda m: None)
+        self.assertEqual(r2["learned"], 0)
+        self.assertIn("command word", r2["refused"])
+        r3 = agent.hear('learn word "zog" is a verb meaning fly', tests=[], log=lambda m: None)
+        self.assertEqual(r3["learned"], 0)
+        self.assertIn("must mean", r3["refused"])
+        r4 = agent.hear('learn apl key "mean" is +/v', tests=[], log=lambda m: None)
+        self.assertEqual(r4["learned"], 0)
+        self.assertIn("command word", r4["refused"])
+        r5 = agent.hear('learn apl key "sigma" is ??v', tests=[], log=lambda m: None)
+        self.assertEqual(r5["learned"], 0)
+        self.assertIn("does not evaluate", r5["refused"])
+        r6 = agent.hear('learn apl key "sum" is ⌈/v', tests=[], log=lambda m: None)
+        self.assertEqual(r6["learned"], 0)
+        self.assertIn("already keyed", r6["refused"])
+
+    def test_the_test_gate_rolls_back_a_fact_that_breaks_the_suite(self):
+        planted = self.SANDBOX / "tests" / "test_planted.py"
+        planted.write_text("import unittest\n\n\nclass Planted(unittest.TestCase):\n"
+                           "    def test_always_fails(self):\n        self.fail('planted')\n", encoding="utf-8")
+        try:
+            tsv = self.SANDBOX / "nlcl" / "kb" / "lexicon" / "verb.tsv"
+            before = tsv.read_text(encoding="utf-8")
+            rec = agent.hear('learn word "zappg" means delete', tests=["tests.test_planted"],
+                             log=lambda m: None)
+            self.assertEqual(rec["learned"], 0, rec)
+            self.assertEqual(rec["refused"], "test gate")
+            self.assertEqual(tsv.read_text(encoding="utf-8"), before)          # rolled back atomically
+        finally:
+            planted.unlink(missing_ok=True)
+
+    def test_a_fact_that_keeps_the_suite_green_is_committed(self):
+        import subprocess
+        import sys
+        rec = agent.hear('learn word "zappq" means delete', tests=["tests.test_solve"], log=lambda m: None)
+        self.assertEqual(rec["learned"], 1, rec)
+        p = subprocess.run([sys.executable, "-c",
+                            "from nlcl import agent; print('zappq' in agent.WordGraph.build().nodes)"],
+                           cwd=str(self.SANDBOX), capture_output=True, text=True, timeout=180)
+        self.assertIn("True", p.stdout, p.stderr)
+
+
+class ReflectiveAudit(unittest.TestCase):
+    """audit(): the agent inspects its own products and - through the gates -
+    cures defects in its own code."""
+
+    def test_the_word_graph_counts_corpus_edges(self):
+        sg = agent.graph()
+        self.assertGreater(sg.wordgraph.describe()["edges"], 100)
+        self.assertTrue(sg.wordgraph.neighbours("game"))
+
+    def test_the_generator_never_emits_known_names(self):
+        from nlcl import autopilot as ap
+        sg = agent.graph()
+        rows = sg.generate(ap.inventory(), 8000, seed=1001)
+        bad = [r for r in rows if agent._collision_names(r, sg)]
+        self.assertEqual(len(bad), 0, [r["gold"] for r in bad[:3]])
+
+    def test_solve_forensics_never_skip_silently(self):
+        rows = agent.graph().generate_solve(12)
+        self.assertEqual(len(rows), 12)
+        rows[0] = dict(rows[0], value="999 999")           # corrupt the closed-form answer
+        ok, fails = agent.verify_solve_detailed(rows)
+        self.assertEqual(ok, len(rows) - 1)
+        self.assertEqual(len(fails), 1)
+        self.assertIn("mismatch", fails[0]["reason"])
+        self.assertEqual(fails[0]["expected"], "999 999")
+
+    def test_the_live_tree_audits_clean(self):
+        out = []
+        rec = agent.audit(log=out.append)
+        self.assertGreater(rec["edges"], 100)
+        self.assertEqual(rec["collisions"], 0, out)
+        self.assertEqual(rec["solve_ok"], 12)
+
+    def test_audit_cures_an_old_style_generator_through_the_gate(self):
+        import inspect
+        sb = Path(tempfile.mkdtemp(prefix="nlcl_audit_"))
+        shutil.copytree(Path(agent.__file__).resolve().parent.parent, sb,
+                        ignore=shutil.ignore_patterns(".git", "__pycache__", "node_modules", ".nlcl_backup",
+                                                      ".venv", "venv", "build_out", ".pio", "nlcl_auto",
+                                                      "screenshots", "build", ".pytest_cache"),
+                        dirs_exist_ok=True)
+        old_env = os.environ.get("NLCL_AUTO_DIR")
+        os.environ["NLCL_AUTO_DIR"] = str(sb / "nlcl_auto")
+        try:
+            # plant the field-report defect: a generator with NO name taboo
+            methods = (inspect.getsource(agent.SentenceGraph._fresh_name) + "\n"
+                        + inspect.getsource(agent.SentenceGraph._name_taboo)).rstrip("\n")
+            f = sb / "nlcl" / "agent.py"
+            src = f.read_text(encoding="utf-8")
+            self.assertIn(methods + "\n\n", src)
+            src = src.replace(methods + "\n\n", "", 1)
+            src = src.replace("name = self._fresh_name(rnd)",
+                              'name = "".join(rnd.choice("bdfgklmnprstvz") + rnd.choice("aeiou") '
+                              'for _ in range(rnd.choice((2, 3))))', 1)
+            f.write_text(src, encoding="utf-8")
+
+            out = []
+            rec = agent.audit(root=sb, sample=8000, seed=1001, gate_tests=["tests.test_solve"], log=out.append)
+            self.assertGreater(rec["collisions"], 0, out)                     # the defect is seen
+            self.assertTrue(rec["code_patch"]["applied"], (rec, out))         # and cured through the gate
+            self.assertEqual(rec["collisions_after_patch"], 0, rec)
+            # the call SITE is cured (the bare string also appears inside the
+            # patch template itself - only the newline-terminated line is a call)
+            self.assertIn("name = self._fresh_name(rnd)\n", f.read_text(encoding="utf-8"))
+            # the journal records WHY the agent touched its own source
+            j = json.loads((sb / "nlcl_auto" / "code_patches.jsonl").read_text().splitlines()[-1])
+            self.assertEqual(j["reason"], "audit: generator name collisions")
+            # rollback_code restores the defective (pre-cure) source: undo is always available
+            agent.rollback_code(root=sb)
+            cured = f.read_text(encoding="utf-8")
+            self.assertNotIn("name = self._fresh_name(rnd)\n", cured)
+            self.assertIn('name = "".join(rnd.choice("bdfgklmnprstvz")', cured)
+        finally:
+            if old_env is None:
+                os.environ.pop("NLCL_AUTO_DIR", None)
+            else:
+                os.environ["NLCL_AUTO_DIR"] = old_env
+            shutil.rmtree(sb, ignore_errors=True)
+
+
 class Cli(unittest.TestCase):
     def test_concept_subcommand_runs_the_graph_recognizer(self):
         from nlcl.__main__ import SUBCOMMANDS

@@ -36,12 +36,29 @@ autopilot from "improves its own rules" to a self-centred agent:
      earlier) are available; with a backend the fixer proposes
      search/replace patches that still must pass the same gate.
 
+  6. DEVELOPER DIALOG.  ``hear()`` listens to what the developer says,
+     understands it with its own graphs, and writes the learning into the
+     DOMAIN itself (nlcl/kb/lexicon/*.tsv, nlcl/kb/apl_keys.tsv) - never a
+     human editing files.  Discipline: validate-before-accept (the fact must
+     work in the engine on a dry-run probe), then the test gate (the unit
+     suite must stay green with the fact on disk), atomic commit (kb backed
+     up to nlcl_auto/kb_backups/, journaled, restorable with ``rollback_kb``).
+
+  7. REFLECTIVE AUDIT.  ``audit()`` (ridden by every cycle) inspects the
+     agent's own products: corpus edges on the word graph, entity names the
+     generator emits that collide with words it knows (they break their own
+     sentences), APL keys that fail to reproduce their closed-form answers
+     (with full forensics, never a silent skip).  A defect it can
+     mechanically cure - a generator without the name taboo - it cures by
+     writing the fix to its own Python source through the same test-gated
+     pipeline as self_repair (``apply_own_patch``).
+
 Safety (the developer's "safe auto-approve"): the session auto-approves
 vocabulary/fix proposals by default, while destructive file-system intents
 keep their confirmation gate, and code is only ever changed through the
 test-gated pipeline above.
 
-CLI:  python -m nlcl agent graph|recognize|cycle|selfrepair|rollback|selftest|demo|status
+CLI:  python -m nlcl agent graph|recognize|cycle|hear|audit|selfrepair|rollback|selftest|demo|status
       python -m nlcl concept "please spin up a game villain called gafolog"   (same CLI, graph recognizer)
 """
 from __future__ import annotations
@@ -198,6 +215,12 @@ class WordGraph:
         by_cls = Counter(n.cls for n in self.nodes.values())
         return {"words": len(self.nodes), "by_class": dict(by_cls), "edges": len(self.edges)}
 
+    def neighbours(self, word: str, k: int = 8) -> list[tuple[str, int]]:
+        """Co-occurrence neighbours of a word - the corpus edges it actually showed."""
+        out = [(b, c) for (a, b), c in self.edges.items() if a == word]
+        out.sort(key=lambda t: -t[1])
+        return out[:k]
+
 
 # ===================================================================================== sentence graph
 def split_possessive(tokens: list[str]) -> list[str]:
@@ -299,8 +322,11 @@ class SentenceGraph:
     @classmethod
     def build(cls) -> "SentenceGraph":
         g = cls()
-        g.wordgraph = WordGraph.build()
         pairs = g._train_pairs()
+        # the word graph's co-occurrence edges are counted over BOTH sides of the
+        # same train pairs (surface and canonical) - a graph without corpus
+        # edges is a bag of words, not a world model
+        g.wordgraph = WordGraph.build(sentences=[s for p in pairs for s in p])
         for text, gold in pairs:
             g._learn_pair(text, gold)
             for pre in _PREFIXES:
@@ -656,7 +682,7 @@ class SentenceGraph:
         return rows
 
     def _gen_frame(self, w, rnd: random.Random) -> dict | None:
-        name = "".join(rnd.choice("bdfgklmnprstvz") + rnd.choice("aeiou") for _ in range(rnd.choice((2, 3))))
+        name = self._fresh_name(rnd)
         x = rnd.choice((2, 5, 10, 25, 40, 50, 75, 100))
         if w.cls == "verb" and w.target == "create":
             dom, kind = rnd.choice([("game", "enemy"), ("game", "coin"), ("python", "service"), ("hardware", "led")])
@@ -700,6 +726,30 @@ class SentenceGraph:
             p = rnd.choices(list(self.prefixes), weights=list(self.prefixes.values()))[0]
             return p + " "
         return ""
+
+    def _fresh_name(self, rnd: random.Random) -> str:
+        """A random entity name that collides with NOTHING the agent knows.
+
+        The first field report showed the generator emitting 'five', 'made',
+        'menu' - number words, command words, kinds - which then broke the
+        very sentences they were embedded in.  The taboo set is derived from
+        the agent's own graphs at runtime, so the filter automatically grows
+        with everything it later learns through hear().
+        """
+        taboo = self._name_taboo()
+        w = ""
+        for _ in range(64):
+            w = "".join(rnd.choice("bdfgklmnprstvz") + rnd.choice("aeiou")
+                        for _ in range(rnd.choice((2, 3))))
+            if w not in taboo:
+                return w
+        return w + "q"                     # unreachable in practice; still not a word
+
+    def _name_taboo(self) -> set[str]:
+        t = set(NUMBER_WORDS) | set(_FUNCTION) | set(_SURFACE_MAP) | _command_words()
+        if self.wordgraph is not None:
+            t |= set(self.wordgraph.nodes)
+        return t
 
     def generate_solve(self, n: int, seed: int = 1) -> list[dict]:
         """Graph-generated SOLVE questions from the APL detection keys, with their expected values.
@@ -809,17 +859,21 @@ def beam_search(candidates: list, predict, passes, k: int = 4, max_depth: int = 
             if passes(list(p)) and len(p) > len(best):
                 best = p
         depth += 1
-    if not best and passes([]):
-        best = ()
     uniq, keys = [], set()
     for p in [best] + list(beam):
-        k = tuple(_note(x) for x in p)
-        if k not in keys:
-            keys.add(k)
+        kk = tuple(_note(x) for x in p)
+        if kk not in keys:
+            keys.add(kk)
             uniq.append(p)
     explored = [{"path": [_note(x) for x in p], "predicted": round(predict(p), 3), "passed": passes(list(p))}
                 for p in uniq if p]
-    log(f"beam search: {len(explored)} path(s) explored, best has {len(best)} action(s)")
+    reason = ""
+    if not candidates:
+        reason = "no candidate actions were built for the failing words"
+    elif not explored and out_of_time():
+        reason = "the measurement passes consumed the time budget before the search could start"
+    log(f"beam search: {len(explored)} path(s) explored, best has {len(best)} action(s)"
+        + (f" - {reason}" if reason else ""))
     return list(best), explored
 
 
@@ -828,6 +882,47 @@ def _note(x) -> str:
 
 
 # ===================================================================================== agent cycle
+def verify_solve_detailed(rows: list) -> tuple[int, list[dict]]:
+    """(ok, failures): how many SOLVE questions the array kernel reproduces
+    end-to-end, and a forensic record for every one it does not - never a
+    silent skip.
+
+    The APL notation may hold two placeholders: v = the number list itself,
+    n = its length (iota's ⍳n counts indices, it does not consume the list).
+    BOTH must be substituted on the verification path - an early field
+    report said 11/12 exactly because an 'n' was left in place.
+    """
+    ok, fails = 0, []
+    for r in rows:
+        m = re.search(r"of ((?:\d+[ ]+)+\d+)\b", r["text"])
+        if not m:
+            fails.append({"word": r.get("word"), "notation": r.get("notation"), "text": r.get("text"),
+                          "expected": r.get("value"), "got": None,
+                          "reason": "the question text did not expose its number list to the verifier"})
+            continue
+        sub = re.sub(r"\bv\b", m.group(1), r["notation"])
+        sub = re.sub(r"\bn\b", str(len(m.group(1).split())), sub)
+        try:
+            got = minipl.render(minipl.evaluate(sub))
+        except (ValueError, ZeroDivisionError) as e:
+            fails.append({"word": r.get("word"), "notation": r.get("notation"), "text": r.get("text"),
+                          "expected": r.get("value"), "got": None,
+                          "reason": f"the array kernel refused the notation: {e}"})
+            continue
+        if got == r["value"]:
+            ok += 1
+        else:
+            fails.append({"word": r.get("word"), "notation": r.get("notation"), "text": r.get("text"),
+                          "expected": r.get("value"), "got": got,
+                          "reason": "closed-form mismatch"})
+    return ok, fails
+
+
+def verify_solve(rows: list) -> int:
+    """Back-compatible integer view of verify_solve_detailed."""
+    return verify_solve_detailed(rows)[0]
+
+
 def cycle(budget_minutes: float = 8, force: bool = False, log=print, k: int = 4,
           check_modules: bool = True, plan_override: dict | None = None, repair: bool = True,
           words: list | None = None) -> dict:
@@ -877,6 +972,12 @@ def cycle(budget_minutes: float = 8, force: bool = False, log=print, k: int = 4,
     log(f"baseline: core {base['core']['accuracy']:.4f} (silent {base['core']['silent_error_rate']:.4f})   "
         f"words {base['dev']['accuracy']:.4f}")
 
+    # the reflective audit rides the cycle's own measurements: it diagnoses the
+    # failing rows, sweeps the generator for self-breaking names, and cures
+    # its own code through the gates when it can
+    audit_rec = audit(log=lambda m: log("  " + m), failing=failing,
+                      sample=min(20000, max(2000, plan.train_sentences)), seed=seed)
+
     # candidate actions: the inventory already says what each failing word SHOULD mean
     intended = {(w.word, w.cls): w.target for w in words}
     cands = []
@@ -884,6 +985,8 @@ def cycle(budget_minutes: float = 8, force: bool = False, log=print, k: int = 4,
         tgt = intended.get((wd, cls))
         if tgt and wd != tgt and " " not in tgt:
             cands.append(Action("rule", (wd.split(), tgt.split()), f"{wd}->{tgt}"))
+    if by_word and not cands:
+        log(f"no candidate actions: none of the {len(by_word)} failing word(s) has a learnable target")
     from . import grammar as _grammar
     if cands:
         pairs, refused = _grammar.constrain([c.data for c in cands])
@@ -893,18 +996,10 @@ def cycle(budget_minutes: float = 8, force: bool = False, log=print, k: int = 4,
 
     # solve-plane verification: the APL keys' generated questions must reproduce their closed-form answers
     solve_rows = sg.generate_solve(min(12, plan.train_sentences))
-    solve_ok = 0
-    for r in solve_rows:
-        m = re.search(r"of ((?:\d+[ ]+)+\d+)\b", r["text"])
-        if not m:
-            continue
-        try:
-            got = minipl.evaluate(re.sub(r"\bv\b", _nums_of(m.group(1)), r["notation"]))
-            if minipl.render(got) == r["value"]:
-                solve_ok += 1
-        except (ValueError, ZeroDivisionError):
-            pass
+    solve_ok, solve_fails = verify_solve_detailed(solve_rows)
     log(f"apl keys: {solve_ok}/{len(solve_rows)} generated solve questions reproduce their closed-form answer")
+    for f in solve_fails[:4]:
+        log(f"  key {f['word']!r} ({f['notation']!r}) {f['reason']} - expected {f['expected']!r}, got {f['got']!r}")
 
     # predict + search + gate
     val = failing[::2][:60]
@@ -930,7 +1025,10 @@ def cycle(budget_minutes: float = 8, force: bool = False, log=print, k: int = 4,
         return True
 
     best, explored = beam_search(cands, predict, passes, k=k, max_depth=2,
-                                 deadline=t0 + plan.budget_s * 0.7, log=lambda m: log("  " + m))
+                                 # the search keeps a one-minute slice even when the measurement passes
+                                 # overrun the budget - the beam must never starve on its own gates
+                                 deadline=max(t0 + plan.budget_s * 0.7, time.time() + 60),
+                                 log=lambda m: log("  " + m))
     final = ap._gate_numbers(plan.workers, rules + [a.data for a in best if a.kind == "rule"],
                              quarantine, params, dev, core)
 
@@ -955,6 +1053,7 @@ def cycle(budget_minutes: float = 8, force: bool = False, log=print, k: int = 4,
            "graphs": {"words": sg.wordgraph.describe(), "sentence": sg.describe(), "next_concept": sg.next_concept_stats()},
            "generated": len(rows), "failing": len(failing), "candidates": len(cands), "accepted": len(best),
            "explored": explored[:20], "baseline": base, "final": final, "solve_ok": solve_ok,
+           "solve_fails": len(solve_fails), "audit": audit_rec,
            "self_repair": repair_rec, "seconds": round(time.time() - t0, 1), "committed": changed}
     with open(d / "history.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -992,7 +1091,14 @@ def _auto_dir() -> Path:
 def run_tests(tests: list[str] | None = None, root: Path | None = None, timeout: int = 1800) -> dict:
     """Run the unit suite (all of it by default) and return failures with tracebacks."""
     root = root or _project_root()
-    cmd = [sys.executable, "-m", "unittest"] + (tests or ["discover", "-s", "tests", "-t", "."])
+    if tests:
+        cmd = [sys.executable, "-m", "unittest"] + list(tests)
+    else:
+        # `discover -s tests -t .` needs tests/ to be a package; a tree without
+        # tests/__init__.py falls back to plain discovery (test modules imported
+        # top-level) - both import `nlcl` from the project root via cwd.
+        mode = ["-t", "."] if (root / "tests" / "__init__.py").exists() else []
+        cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests", *mode]
     try:
         p = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -1023,6 +1129,37 @@ def _apply_patch(root: Path, p: Patch) -> bool:
 def _copy_tree(src: Path, dst: Path) -> Path:
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns(*_SKIP), dirs_exist_ok=True)
     return dst
+
+
+def _commit_applied(root: Path, tmp: Path, applied: list[Patch], tests: list[str] | None,
+                    reason: str = "") -> dict | None:
+    """Atomically move an applied-and-gated patch group from the sandbox copy
+    into the live tree: every touched original is backed up (``rollback_code``
+    restores it) and the change is journalled in nlcl_auto/code_patches.jsonl.
+
+    All backups are taken BEFORE any live file is touched, so a group with
+    several patches to one file still restores the true pre-patch content."""
+    d = _auto_dir()
+    n = len(_patch_history()) + 1
+    bk = d / "code_backups" / f"{n:04d}"
+    rec = {"id": n, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "backup": str(bk),
+           "tests": list(tests or ["discover"]), "reason": reason, "files": []}
+    for p in applied:
+        src = root / p.file
+        (bk / p.file).parent.mkdir(parents=True, exist_ok=True)
+        if src.exists():
+            shutil.copy2(src, bk / p.file)
+    for p in applied:
+        src, dst = root / p.file, tmp / p.file
+        sha_before = _sha(bk / p.file) if (bk / p.file).exists() else None
+        shutil.copy2(dst, src)
+        rec["files"].append({"file": p.file, "search": p.search[:200], "replace": p.replace[:200],
+                             "sha_before": sha_before, "sha_after": _sha(dst)})
+    if not rec["files"]:
+        return None
+    with open(d / "code_patches.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    return rec
 
 
 def _patch_history() -> list[dict]:
@@ -1100,6 +1237,14 @@ def self_repair(log=print, tests: list[str] | None = None, patches: list[list[Pa
     if res["ok"]:
         log("self-repair: all tests green - nothing to repair")
         return {"repaired": False, "reason": "tests green"}
+    if not res["fails"]:
+        # the suite exited non-zero without printing any FAIL/ERROR line - the run
+        # itself is broken (bad discovery, import error, crash); say so instead of
+        # the meaningless "0 failing test(s)"
+        log(f"self-repair: the test run itself failed (exit {res['rc']}) without printing any FAIL/ERROR - stderr tail:")
+        for ln in res["stderr"].splitlines()[-5:]:
+            log("  " + ln.strip()[:160])
+        return {"repaired": False, "reason": f"test runner broken (exit {res['rc']})", "rc": res["rc"]}
     log(f"self-repair: {len(res['fails'])} failing test(s)")
     cand = patches if patches is not None else propose(res["fails"], backend, log=log, root=root)
     for i, group in enumerate(cand, 1):
@@ -1113,26 +1258,12 @@ def self_repair(log=print, tests: list[str] | None = None, patches: list[list[Pa
             if not t["ok"]:
                 log(f"self-repair: candidate {i} did not pass the gate ({len(t['fails'])} still failing) - discarded")
                 continue
-            n = len(_patch_history()) + 1
-            bk = d / "code_backups" / f"{n:04d}"
-            rec = {"id": n, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "backup": str(bk),
-                   "tests": tests or ["discover"], "files": []}
-            for p in applied:
-                src, dst = root / p.file, tmp / p.file
-                if not src.exists():
-                    continue
-                (bk / p.file).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src, bk / p.file)
-                shutil.copy2(dst, src)
-                rec["files"].append({"file": p.file, "search": p.search[:200], "replace": p.replace[:200],
-                                     "sha_before": _sha(src), "sha_after": _sha(dst)})
-            if not rec["files"]:
+            rec = _commit_applied(root, tmp, applied, tests, reason="self-repair: unit tests fail")
+            if rec is None:
                 continue
-            with open(d / "code_patches.jsonl", "a", encoding="utf-8") as f:
-                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-            log(f"self-repair: committed patch {n} ({len(rec['files'])} file(s)) - tests green on the patched copy; "
+            log(f"self-repair: committed patch {rec['id']} ({len(rec['files'])} file(s)) - tests green on the patched copy; "
                 "rollback with ':auto rollback code'")
-            return {"repaired": True, "patch": n, "files": [p.file for p in applied]}
+            return {"repaired": True, "patch": rec["id"], "files": [p.file for p in applied]}
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     log("self-repair: no candidate patch passed the test gate - nothing was changed")
@@ -1164,6 +1295,399 @@ def rollback_code(steps: int = 1, root: Path | None = None) -> str:
     (d / "code_patches.jsonl").write_text(
         "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in hist), encoding="utf-8")
     return f"restored the code before patch {rec['id']} ({len(rec['files'])} file(s))"
+
+
+# ===================================================================================== developer dialog
+"""hear(): the agent LISTENS to the developer, UNDERSTANDS what was said with
+its own graphs, and WRITES the learning into the domain (nlcl/kb) itself -
+the "learn whatever the developer says" half of full autonomy.
+
+Understood utterances are deterministic patterns, no model, no guessing:
+
+    learn word "zap" means delete
+    learn word critter is a kind meaning enemy
+    learn word "cushy" is an adjective meaning comfortable
+    learn apl key "sigma" is +/v
+
+Anything else is answered through the recognizer: either it is already
+understood, or the agent says exactly which learn statement it needs.
+"""
+_UTT_WORD = re.compile(
+    r'(?:learn|teach)\s+(?:the\s+)?word\s+(?:"([^"\s]+)"|`([^`\s]+)`|([\w][\w\'-]*))'
+    r'(?:\s+is\s+an?\s+(verb|kind|prop(?:erty)?|adj(?:ective)?))?'
+    r'\s*(?:mean(?:s|ing)?\s*|->\s*|=\s*)'
+    r'(?:"([^"\s]+)"|`([^`\s]+)`|([\w][\w\'-]*))\s*$', re.IGNORECASE)
+_UTT_APL = re.compile(
+    r'(?:learn|teach)\s+(?:the\s+)?apl\s+key\s+(?:"([^"\s]+)"|`([^`\s]+)`|([\w][\w\'-]*))'
+    r'\s+(?:is|means)\s+(?:"([^"]*)"|`([^`]*)`|(\S+))\s*$', re.IGNORECASE)
+_CLS_ALIASES = {"property": "prop", "adjective": "adj"}
+
+
+def parse_utterance(text: str) -> dict | None:
+    """Developer speech -> a learnable fact, or None when it is not a learning statement."""
+    t = text.strip().rstrip(".!? ")
+    m = _UTT_APL.match(t)
+    if m:
+        word = next(g for g in m.groups()[:3] if g)
+        notation = next(g for g in m.groups()[3:] if g)
+        return {"op": "apl", "word": word.strip().lower(), "notation": notation.strip()}
+    m = _UTT_WORD.match(t)
+    if m:
+        word = next(g for g in m.groups()[:3] if g)
+        cls = _CLS_ALIASES.get((m.group(4) or "").lower(), (m.group(4) or "").lower())
+        target = next(g for g in m.groups()[4:] if g)
+        return {"op": "word", "word": word.strip().lower(), "cls": cls, "target": target.strip().lower()}
+    return None
+
+
+def _first_of(*vals):
+    return next(v for v in vals if v)
+
+
+def _kb_dir(root: Path) -> Path:
+    return root / "nlcl" / "kb"
+
+
+def _kb_journal() -> Path:
+    return _auto_dir() / "kb_patches.jsonl"
+
+
+def _kb_history() -> list[dict]:
+    out = []
+    f = _kb_journal()
+    if f.exists():
+        for ln in f.read_text(encoding="utf-8").splitlines():
+            try:
+                out.append(json.loads(ln))
+            except ValueError:
+                pass
+    return out
+
+
+def _validate_word_fact(word: str, cls: str, target: str, sg: "SentenceGraph") -> tuple[str | None, str | None]:
+    """(resolved_class, refusal_reason) - either the class is refused with a
+    reason, or the class is returned (inferred from the target when the
+    developer left it out: 'means delete' can only be a verb).
+    validate-before-accept: the word must be new and its target a real member
+    of the class - the agent never writes a fact it cannot later honour."""
+    if not word or " " in word:
+        return None, "the word must be a single token"
+    if sg.wordgraph is not None and word in sg.wordgraph.nodes:
+        n = sg.wordgraph.nodes[word]
+        return None, f"already knows {word!r} ({n.cls} -> {n.target})"
+    if word in _command_words():
+        return None, f"{word!r} is a command word - teaching it would hijack the grammar"
+    if not cls:
+        if target in ("create", "delete", "rename"):
+            cls = "verb"
+        elif target in sg._kinds():
+            cls = "kind"
+        elif target in sg._props():
+            cls = "prop"
+        elif target in sg._adjs():
+            cls = "adj"
+    if cls not in ("verb", "kind", "prop", "adj"):
+        return None, "unknown word class - say verb, kind, prop or adj, or name a target that is one"
+    if cls == "verb" and target not in ("create", "delete", "rename"):
+        return None, "a verb must mean create, delete or rename"
+    if cls == "kind" and target not in sg._kinds():
+        return None, f"{target!r} is not a canonical kind"
+    if cls == "prop" and target not in sg._props():
+        return None, f"{target!r} is not a canonical property"
+    if cls == "adj" and target not in sg._adjs():
+        return None, f"{target!r} is not a canonical adjective"
+    return cls, None
+
+
+def _probe_ok(word: str, cls: str, target: str, n: int = 4) -> bool:
+    """Dry-run the candidate fact: with the word rewritten to its target, do
+    probe sentences THE AGENT ITSELF GENERATES come out right?  The engine
+    proves the learning before it is written - in-statement, not in code."""
+    from . import autopilot as ap
+    rows = graph().generate([Word(word, cls, target)], n, seed=7)
+    if not rows:
+        return False
+    res = ap.score([dict(r, split="test") for r in rows], 1, [(word.split(), target.split())], [], {})
+    return all(x["right"] for x in res)
+
+
+def hear(text: str, log=print, root: Path | None = None,
+         tests=("tests.test_agent", "tests.test_regress_kb")) -> dict:
+    """The developer dialog: listen, understand, and WRITE the learning into
+    the domain (nlcl/kb) itself.
+
+    Discipline, in order: parse (deterministic), validate-before-accept (the
+    fact must work in the engine on a dry-run probe), the test gate (the unit
+    suite must stay green with the fact on disk, else the write is rolled
+    back), atomic commit (kb backed up to nlcl_auto/kb_backups/NNNN,
+    journalled in kb_patches.jsonl, restorable with ``rollback_kb``).
+
+    Whatever the agent already understands comes back as 'understood', not
+    'learned' - it never rewrites knowledge it already has.
+    """
+    from . import solver
+
+    root = Path(root) if root else _project_root()
+    sg = graph()
+    u = parse_utterance(text)
+    if u is None:
+        r = sg.canonicalize(text)
+        return {"learned": 0, "understood": r["canonical"], "decision": r["decision"],
+                "note": ("recognized as" if r["canonical"] else
+                         'not understood - say  learn word "x" means y  or  '
+                         'learn apl key "x" is notation')}
+
+    if u["op"] == "word":
+        cls, why = _validate_word_fact(u["word"], u["cls"], u["target"], sg)
+        if why:
+            log(f"hear: refused {u['word']!r} -> {u['target']!r}: {why}")
+            return {"learned": 0, "refused": why}
+        if not _probe_ok(u["word"], cls, u["target"]):
+            log(f"hear: refused {u['word']!r}: no probe sentence came out right under the candidate fact")
+            return {"learned": 0, "refused": "the probe sentences did not work under the candidate fact"}
+        rel, line = f"lexicon/{cls}.tsv", f"{u['word']}\t{u['target']}\n"
+        what = {"word": u["word"], "cls": cls, "target": u["target"]}
+    else:
+        w, notation = u["word"], u["notation"]
+        if w in _command_words():
+            log(f"hear: refused APL key {w!r}: it is a command word")
+            return {"learned": 0, "refused": "command word - teaching it would hijack the grammar"}
+        keys = load_apl_keys()
+        if keys.get(w) == notation:
+            return {"learned": 0, "understood": f"{w} -> {notation}", "note": "already known"}
+        if w in keys:
+            log(f"hear: refused APL key {w!r}: it already means {keys[w]!r}")
+            return {"learned": 0, "refused": f"already keyed as {keys[w]!r} - re-teaching needs a rollback first"}
+        sub = re.sub(r"\bv\b", "3 5 8", notation)
+        sub = re.sub(r"\bn\b", "5", sub)
+        try:
+            minipl.evaluate(sub)
+        except (ValueError, ZeroDivisionError, SyntaxError) as e:      # noqa: BLE001
+            log(f"hear: refused APL key {w!r}: {notation!r} does not evaluate ({e})")
+            return {"learned": 0, "refused": f"the notation does not evaluate: {e}"}
+        rel, line = "apl_keys.tsv", f"{w}\t{notation}\n"
+        what = {"word": w, "notation": notation}
+
+    # ---- write, gate, journal -------------------------------------------------
+    f = _kb_dir(root) / rel
+    d = _auto_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    n = len(_kb_history()) + 1
+    bk = d / "kb_backups" / f"{n:04d}"
+    bk.mkdir(parents=True, exist_ok=True)
+    if f.exists():
+        (bk / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, bk / rel)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    with open(f, "a", encoding="utf-8") as fh:
+        fh.write(line)
+
+    if tests:
+        res = run_tests(list(tests), root=root)
+        if not res["ok"]:
+            if (bk / rel).exists():
+                shutil.copy2(bk / rel, f)
+            else:
+                f.unlink(missing_ok=True)
+            log(f"hear: rolled {what['word']!r} back - the test gate refused it ({len(res['fails'])} failing)")
+            return {"learned": 0, "refused": "test gate", "fails": res["fails"][:5]}
+
+    rec = {"id": n, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "what": what,
+           "file": rel, "backup": str(bk), "tests": list(tests or [])}
+    with open(_kb_journal(), "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    log(f"hear: learned {what} -> wrote {rel} (kb patch {n}; rollback with rollback_kb)")
+
+    # make the new knowledge visible in THIS process too
+    lexicon.load.cache_clear()
+    load_apl_keys(reload=True)
+    if u["op"] == "apl":
+        solver._load_apl_keys()
+    graph(reload=True)
+    return {"learned": 1, **what, "kb_patch": n}
+
+
+def rollback_kb(steps: int = 1, root: Path | None = None) -> str:
+    """Undo the last learned kb row: the backed-up domain file is restored."""
+    root = Path(root) if root else _project_root()
+    hist = _kb_history()
+    n = 0
+    while hist and n < steps:
+        rec = hist.pop()
+        bk = Path(rec.get("backup", ""))
+        f = _kb_dir(root) / rec.get("file", "")
+        if (bk / rec["file"]).exists():
+            shutil.copy2(bk / rec["file"], f)
+            n += 1
+    if not n:
+        return "no kb patch to roll back"
+    _kb_journal().write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in hist), encoding="utf-8")
+    lexicon.load.cache_clear()
+    load_apl_keys(reload=True)
+    graph(reload=True)
+    return f"restored the kb before patch {rec['id']} ({rec['what']})"
+
+
+# ===================================================================================== reflective audit
+def _names_in_gold(gold: str) -> list[str]:
+    """The entity-name tokens of a canonical gold sentence."""
+    toks = gold.split()
+    if "called" in toks:
+        return [toks[-1]]
+    if toks and toks[0] == "delete":
+        return [toks[-1]]
+    if toks and toks[0] == "rename":
+        return [toks[1], toks[-1]]
+    if toks and toks[0] in ("set", "make"):
+        m = re.match(r"(?:set the \w+ of (\S+) to \S+|make (\S+)(?:'| s)? \w+)$", gold)
+        if m:
+            return [m.group(1) or m.group(2)]
+    return []
+
+
+def _collision_names(r: dict, sg: "SentenceGraph") -> list[str]:
+    """Known words the generator emitted as entity names - the sentence breaks itself."""
+    taboo = sg._name_taboo()
+    return [n for n in _names_in_gold(r["gold"][0]) if n in taboo]
+
+
+def _collision_count_in(root: Path, sample: int, seed: int, timeout: int = 300) -> int:
+    """Count generator name-collisions with the code of a given tree (this
+    process may run newer code than the tree under audit, so the sweep runs IN
+    the tree's own interpreter, self-contained: it relies only on what every
+    tree already had - the graphs, the inventory, the function words - never
+    on the very helpers an old tree cannot have yet).  -1 = sweep failed."""
+    code = (
+        "import re\n"
+        "from nlcl import agent, autopilot as ap\n"
+        "from nlcl.tokens import NUMBER_WORDS\n"
+        "sg = agent.graph()\n"
+        "taboo = set(NUMBER_WORDS) | set(agent._FUNCTION) | set(agent._SURFACE_MAP) | agent._command_words()\n"
+        "if sg.wordgraph is not None:\n"
+        "    taboo |= set(sg.wordgraph.nodes)\n"
+        f"rows = sg.generate(ap.inventory(), {int(sample)}, seed={int(seed)})\n"
+        "names = []\n"
+        "for r in rows:\n"
+        "    toks = r['gold'][0].split()\n"
+        "    if 'called' in toks:\n"
+        "        names.append(toks[-1])\n"
+        "    elif toks and toks[0] == 'delete':\n"
+        "        names.append(toks[-1])\n"
+        "    elif toks and toks[0] == 'rename':\n"
+        "        names += [toks[1], toks[-1]]\n"
+        "    elif toks and toks[0] in ('set', 'make'):\n"
+        "        m = re.match(r\"(?:set the \\w+ of (\\S+) to \\S+|make (\\S+)(?:'| s)? \\w+)$\", r['gold'][0])\n"
+        "        if m:\n"
+        "            names.append(m.group(1) or m.group(2))\n"
+        "print(sum(1 for n in names if n in taboo))\n"
+    )
+    try:
+        p = subprocess.run([sys.executable, "-c", code], cwd=str(root),
+                           capture_output=True, text=True, timeout=timeout)
+        if p.returncode == 0 and p.stdout.strip().lstrip("-").isdigit():
+            return int(p.stdout.strip())
+        return -1
+    except (subprocess.SubprocessError, ValueError):
+        return -1
+
+
+def _generator_taboo_patches() -> list[Patch]:
+    """The mechanical cure for a collision-emitting generator: teach it the
+    name taboo.  The replacement source is taken from the LIVE methods, so the
+    cure the agent writes into an older tree is exactly the code it runs on
+    itself - the two can never drift apart."""
+    import inspect
+    methods = (inspect.getsource(SentenceGraph._fresh_name) + "\n"
+               + inspect.getsource(SentenceGraph._name_taboo)).rstrip("\n")
+    old_line = ('name = "".join(rnd.choice("bdfgklmnprstvz") + rnd.choice("aeiou") '
+                'for _ in range(rnd.choice((2, 3))))')
+    anchor = "    def generate_solve(self, n: int, seed: int = 1) -> list[dict]:"
+    return [
+        Patch("nlcl/agent.py", search=old_line, replace="name = self._fresh_name(rnd)"),
+        Patch("nlcl/agent.py", search=anchor, replace=methods + "\n\n" + anchor),
+    ]
+
+
+def apply_own_patch(group: list[Patch], log=print, tests: list[str] | None = None,
+                    root: Path | None = None, reason: str = "") -> dict:
+    """The agent applies a patch IT designed to its own Python source - the
+    same gate as self_repair: the patch lives on a COPY of the tree until the
+    unit tests are green there; only then is the live tree changed, atomically,
+    with the originals backed up and ``rollback_code`` able to undo it."""
+    root = Path(root) if root else _project_root()
+    tmp = Path(tempfile.mkdtemp(prefix="nlcl_ownpatch_"))
+    try:
+        _copy_tree(root, tmp)
+        applied = [p for p in group if _apply_patch(tmp, p)]
+        if not applied:
+            log("apply-own-patch: the patch no longer matches the code - already cured?")
+            return {"applied": False, "reason": "the patch does not match the code"}
+        t = run_tests(tests, root=tmp)
+        if not t["ok"]:
+            log(f"apply-own-patch: the gate refused the patch ({len(t['fails'])} failing on the copy) - discarded")
+            return {"applied": False, "reason": "gate refused", "fails": t["fails"][:5]}
+        rec = _commit_applied(root, tmp, applied, tests, reason=reason)
+        if rec is None:
+            return {"applied": False, "reason": "nothing to commit"}
+        log(f"apply-own-patch: committed patch {rec['id']} to {rec['files'][0]['file']} "
+            f"({len(rec['files'])} file(s)) - tests green on the patched copy; rollback with ':auto rollback code'")
+        return {"applied": True, "patch": rec["id"], "files": [p.file for p in applied]}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def audit(log=print, sample: int = 20000, seed: int = 1001, failing: list | None = None,
+          repair_code: bool = True, root: Path | None = None,
+          gate_tests=("tests.test_agent",)) -> dict:
+    """The agent inspects its OWN products and cures what it can - always
+    through the gates.
+
+    1. WORD GRAPH: corpus edges must exist (a graph without edges is a bag of
+       words, not a world model).
+    2. GENERATOR HYGIENE: a large generation sweep (in the tree's own
+       interpreter, cheap) hunting entity names that collide with words the
+       agent knows ('five', 'made', 'menu'): those sentences break themselves.
+       Found -> the agent writes the name-taboo cure into its own Python
+       source through the test gate (apply_own_patch).
+    3. SOLVE PLANE: every generated APL question must reproduce its closed-form
+       answer - failures carry full forensics, never a silent skip.
+    """
+    root = Path(root) if root else _project_root()
+    sg = graph()
+    rec: dict = {"edges": sg.wordgraph.describe()["edges"]}
+    if rec["edges"] == 0:
+        log("audit: the word graph has NO corpus edges - the sentence corpus is not wired in")
+
+    collisions = _collision_count_in(root, sample, seed)
+    rec["collisions"] = collisions
+    if collisions == -1:
+        log("audit: the generator sweep could not run in that tree - skipped")
+    elif collisions:
+        log(f"audit: the tree's generator emitted {collisions} sentence(s) with known-word names - they break themselves")
+        if repair_code:
+            out = apply_own_patch(_generator_taboo_patches(), log=lambda m: log("  " + m),
+                                  tests=list(gate_tests), root=root, reason="audit: generator name collisions")
+            rec["code_patch"] = out
+            if out.get("applied"):
+                rec["collisions_after_patch"] = _collision_count_in(root, min(4000, sample), seed)
+                log(f"audit: after the patch the generator emits {rec['collisions_after_patch']} colliding sentence(s)")
+
+    if failing:
+        rec["failing_rows"] = len(failing)
+        shown = 0
+        for r in failing:
+            cl = _collision_names(r, sg)
+            if cl and shown < 4:
+                log(f"audit: failing row {r['text']!r}: generated name {cl} collides with a known word")
+                shown += 1
+
+    solve_rows = sg.generate_solve(12)
+    ok, sfails = verify_solve_detailed(solve_rows)
+    rec["solve_ok"], rec["solve_fails"] = ok, len(sfails)
+    log(f"audit: solve plane {ok}/{len(solve_rows)} reproduce their closed-form answer")
+    for f in sfails[:4]:
+        log(f"audit:   key {f['word']!r} ({f['notation']!r}) {f['reason']} - expected {f['expected']!r}, got {f['got']!r}")
+    return rec
 
 
 # ===================================================================================== CLI
@@ -1237,8 +1761,9 @@ def main(argv=None) -> int:
         except (AttributeError, ValueError):
             pass
     parser = argparse.ArgumentParser(prog="python -m nlcl.agent", description="NLCL's autonomous agent layer")
-    parser.add_argument("cmd", choices=["graph", "recognize", "cycle", "selfrepair", "rollback", "selftest", "demo", "status"])
-    parser.add_argument("text", nargs="*", help="sentence for `recognize`")
+    parser.add_argument("cmd", choices=["graph", "recognize", "cycle", "hear", "learn", "audit",
+                                          "selfrepair", "rollback", "selftest", "demo", "status"])
+    parser.add_argument("text", nargs="*", help="sentence for `recognize`; learn statement for `hear`")
     parser.add_argument("--minutes", type=float, default=8)
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--json", action="store_true")
@@ -1264,12 +1789,26 @@ def main(argv=None) -> int:
     if a.cmd == "cycle":
         cycle(a.minutes, a.force)
         return 0
+    if a.cmd in ("hear", "learn"):
+        if not a.text:
+            print('usage: python -m nlcl agent hear \'learn word "zap" means delete\'   (or:  learn apl key "sigma" is +/v)')
+            return 2
+        rec = hear(" ".join(a.text))
+        print(json.dumps(rec, ensure_ascii=False, indent=1) if a.json else f"hear: {rec}")
+        return 0
+    if a.cmd == "audit":
+        rec = audit()
+        print(json.dumps(rec, ensure_ascii=False, indent=1) if a.json else f"audit: {rec}")
+        return 0
     if a.cmd == "selfrepair":
         rec = self_repair()
         print(json.dumps(rec, ensure_ascii=False, indent=1) if a.json else f"self-repair: {rec}")
         return 0
     if a.cmd == "rollback":
-        print(rollback_code())
+        if a.text and a.text[0].lower() in ("kb", "word", "words", "key", "keys"):
+            print(rollback_kb())
+        else:
+            print(rollback_code())
         return 0
     if a.cmd == "selftest":
         return _selftest()

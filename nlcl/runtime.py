@@ -65,7 +65,7 @@ Commands:
   :why (weights of the last sentence)   :threshold <execute-at> [<ask-below>]   :cd <folder>
   :kb [stats | <prolog query> | export file.pl | forget <words>]   :train   :test
   :module new|say|show|check|train|test|enable|disable|list|remove   (write your own module in English)
-  :auto status|plan|cycle|agent|selfrepair|bench|rollback [code]|schedule|diagnose   (NLCL improves its own rules AND - gated - its own code)
+  :auto status|plan|cycle|agent|learn|audit|selfrepair|bench|rollback [code|kb]|schedule|diagnose   (NLCL improves its own rules AND - gated - its own code)
   :backend [status|auto|off|<name>]   :mode rules|hybrid|llm   :quit"""
 
 
@@ -810,7 +810,23 @@ class Session:
                 out = []
                 ap.bench_words(int(num("words", 20000)), log=lambda m: out.append("  " + m))
                 return out
+            if sub in ("learn", "hear"):
+                if not arg:
+                    return ["  usage: :auto learn 'learn word \"zap\" means delete'   (or:  learn apl key \"sigma\" is +/v)"]
+                from . import agent as _agent
+                out: list[str] = []
+                rec = _agent.hear(arg, log=lambda m: out.append("  " + m))
+                self._reload_modules()
+                return out + ["  " + json.dumps(rec, ensure_ascii=False)]
+            if sub == "audit":
+                from . import agent as _agent
+                out: list[str] = []
+                rec = _agent.audit(log=lambda m: out.append("  " + m))
+                return out + ["  " + json.dumps(rec, ensure_ascii=False)]
             if sub == "rollback":
+                if "kb" in arg:
+                    from . import agent as _agent
+                    return ["  " + _agent.rollback_kb()]
                 if "code" in arg:
                     from . import agent as _agent
                     return ["  " + _agent.rollback_code()]
@@ -835,7 +851,7 @@ class Session:
             if sub == "diagnose":
                 return ["  wrote " + ap.diagnose(run_tests="tests" in arg)]
             return ["  usage: :auto status | plan | cycle [minutes=N force] | agent [minutes=N force] | bench [words=N] | "
-                    "selfrepair | rollback [code] | schedule [every=H minutes=M] | diagnose [tests]"]
+                    "learn '<statement>' | audit | selfrepair | rollback [code|kb] | schedule [every=H minutes=M] | diagnose [tests]"]
         except Exception as e:                                       # noqa: BLE001
             return [f"  autopilot error: {e}"]
 

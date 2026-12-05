@@ -20,8 +20,8 @@ flowchart LR
 ## Generated files and free toolchains
 
 ### kotlin — kotlin (discovered module: code written by the online agent, checked by diagnostics)
-- `kotlin\spec.json`
-- `kotlin\README.md`
+- `kotlin/spec.json`
+- `kotlin/README.md`
 
 Run with: `kotlinc *.kt -include-runtime -d app.jar`
 

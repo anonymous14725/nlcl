@@ -1,5 +1,105 @@
 # The autonomous agent delivery — what changed and why
 
+## v2.0 — the agent learns from the developer and audits itself
+
+The first field run of v1.1 closed green but left three observations the
+developer refused to leave as "follow-ups for a human": **the agent itself
+must learn what the developer says, understand it correctly, and write the
+code into its own domain.** v2.0 makes those three points the agent's own
+job:
+
+1. **`edges: 0` in the word graph** — `SentenceGraph.build()` never passed
+   the corpus to `WordGraph.build()`, so the co-occurrence edges (the
+   "graph the words" half of the world model) were never counted.  The
+   train pairs (surface **and** canonical sides) now feed the word graph:
+   **239 corpus edges**, `neighbours(word)` reads them back.  The audit
+   checks the number and says so when a graph degenerates into a bag of
+   words.
+2. **the 6 self-breaking generated sentences** — root cause found and fixed:
+   the agent's own generator emitted random entity names that collide with
+   words it knows (`five`, `nine`, `made`, `menu`, `mega` — number words,
+   command words, kinds): the sentence then breaks its own parse.  The
+   generator now has a **runtime-derived name taboo** (`_fresh_name` /
+   `_name_taboo`: number words, function words, the surface map, command
+   words and the whole live word graph — it grows with everything the agent
+   later learns).  And the **reflective audit** (`audit()`, ridden by every
+   cycle) re-derives exactly this diagnosis from measurement: it sweeps
+   the tree's own generator (in a subprocess, self-contained so it also
+   runs on older trees), and when it finds collisions it **writes the
+   name-taboo cure into its own Python source through the test gate**
+   (`apply_own_patch`: the patch lives on a copy of the tree until the unit
+   suite is green there; then commits atomically, with backup, journal and
+   `rollback code` undo — the replacement source taken from the live
+   methods, so the cure never drifts from the code the agent runs).  This
+   is the "apply the best solution to itself, including its own code" loop,
+   demonstrated by a test that plants the old defective generator and
+   watches the agent cure it.
+3. **`11/12` APL keys** — the v1.1 fix (substitute **both** `v` and `n`
+   placeholders on the verification path) is retained, and
+   `verify_solve_detailed()` now reports **full forensics** for every
+   failing or skipped SOLVE question (word, notation, reason, expected,
+   got) instead of silently under-counting.  The audit keeps watch for the
+   whole class.
+
+**The developer dialog** (`hear()`, `python -m nlcl agent hear '...'` /
+`:auto learn '...'`): the agent listens to a statement, understands it,
+and **writes the learning into the domain itself** —
+`learn word "zap" means delete` (class inferred from the target when
+unsaid), `learn word critter is a kind meaning enemy`, `learn apl key
+"sigma" is +/v`.  Discipline: deterministic parse → validate-before-accept
+(new word, no command word, real member of the class, probe sentences the
+agent itself generates must come out right) → the **test gate** (unit suite
+green with the fact on disk, else atomic rollback) → commit with kb backup,
+journal (`nlcl_auto/kb_patches.jsonl`) and `rollback kb` undo.  Refusals
+always carry a reason; a sentence it already understands comes back as
+`understood`, never rewritten.
+
+Also fixed in passing: `_commit_applied` (the shared commit machinery) now
+takes **all** backups before touching any live file, so a patch group with
+several patches to one file restores the true pre-patch content (the
+`sha_before` was recorded after the file had already been patched).
+
+New tests: `DeveloperDialog` (7) and `ReflectiveAudit` (5) — including the
+end-to-end proof that the agent detects a planted generator defect and
+cures its own code through the gate, with rollback afterwards.  The suite
+is now **310 tests, all green**, stdlib only, offline, no torch.
+
+---
+
+## v1.1 — cycle diagnostics (answers a real first run)
+
+A first `agent cycle` on a fresh unzip surfaced three defects in v1.0, all
+fixed here:
+
+1. **`self-repair: 0 failing test(s)` while the suite was actually green.**
+   `run_tests()` always invoked `unittest discover -s tests -t .`, which
+   needs `tests/__init__.py` — the tree had none, so discovery raised
+   `ImportError: Start directory is not importable` and exited rc=1
+   *without printing any FAIL/ERROR line*: the parser saw "0 fails" and
+   reported a confusing zero.  Fixed both ways: the command now adapts to
+   the tree (`-t .` with `tests/__init__.py`, plain discovery without),
+   **and** `tests/__init__.py` is shipped.  A run that exits non-zero with
+   no printed failures is now reported as a *broken runner* with its stderr
+   tail, never as "0 failing test(s)".
+2. **`apl keys: 11/12`.**  The cycle's own verification snippet substituted
+   only the `v` placeholder; `iota`'s notation `⍳n` also uses `n` (the count
+   of indices).  The verification (extracted to `verify_solve()`) now
+   substitutes both, as the generator always did: **12/12**.
+3. **`beam search: 0 path(s) explored` on an 8-core, 8-minute budget.**  The
+   search's deadline was `t0 + 70%·budget`; when the measurement passes
+   (scoring 49k sentences + the gate numbers) consumed the budget first, the
+   search was starved to zero.  The search now always keeps a one-minute
+   slice of the budget for itself, and a zero in the log always carries its
+   reason (`no candidate actions were built...` / `the measurement passes
+   consumed the time budget...`).  Also removed a dead `passes([])` call
+   that burned one full gate pass per cycle for nothing.
+
+New tests: `CycleDiagnostics` (solve verification 12/12 incl. iota, beam
+zero-reasons, discovery with/without `tests/__init__.py`, broken-runner
+report) — the suite is now **299 tests**.
+
+---
+
 The request this delivery answers: make NLCL a **self-centred, autonomous
 agent** — one that *graphs words and sentences*, *generates its own training
 sentences*, *predicts its own paths*, *searches* them, and *applies the best
@@ -13,8 +113,8 @@ automatically. Use `:fix <file>: <what is wrong>` (asks before writing) for a
 code defect."* — is now: **code IS changed by the agent, but only through a
 test-gated, backed-up, rollback-able pipeline.**
 
-Full design document: `docs/AGENT.md`.  Tests: `tests/test_agent.py` (21 new
-tests; the whole suite is **295 tests, all passing**, stdlib only, no torch).
+Full design document: `docs/AGENT.md`.  Tests: `tests/test_agent.py` (25 new
+tests; the whole suite is **299 tests, all passing**, stdlib only, no torch).
 
 ## New files
 
@@ -76,7 +176,7 @@ and commits only what makes the whole unit suite green there.
     python -m nlcl agent cycle --minutes 8      # one autonomous cycle
     python -m nlcl auto selfrepair              # gated code self-repair
     python -m nlcl auto rollback code           # undo the last committed code patch
-    python -m unittest discover -s tests         # 295 tests, all green
+    python -m unittest discover -s tests         # 299 tests, all green
 
 ## Deliberate limits (stated plainly)
 

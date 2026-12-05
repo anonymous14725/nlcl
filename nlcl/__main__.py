@@ -39,9 +39,9 @@ def _run_bench(argv):
 # `python -m nlcl <name> ...` forwards to the same tool that `python -m nlcl.<module>` runs
 SUBCOMMANDS = {
     "concept": (_run_concept, "graph recognizer: paraphrase -> canonical NLCL (deterministic, offline; --demo --selftest --json)"),
-    "agent": (_run_agent, "autonomous agent: graph|recognize|cycle|selfrepair|rollback|selftest|demo|status"),
+    "agent": (_run_agent, "autonomous agent: graph|recognize|cycle|hear|audit|selfrepair|rollback|selftest|demo|status"),
     "selftest": (_run_selftest, "domain-level self-test of the pre-registered grammar families"),
-    "auto": (_run_auto, "autopilot: cycle|daemon|bench|status|rollback|diagnose|plan|schedule|agent|selfrepair"),
+    "auto": (_run_auto, "autopilot: cycle|daemon|bench|status|rollback|diagnose|plan|schedule|agent|learn|audit|selfrepair"),
     "bench": (_run_bench, "reproducible benchmark (optionally: bench lockbox)"),
 }
 SUBCOMMANDS["autopilot"] = SUBCOMMANDS["auto"]
