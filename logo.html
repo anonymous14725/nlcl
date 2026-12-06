@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080910">
+  <meta name="description" content="An interactive, animated 3D NLCL logo. Explore it, move it, and export the model as a GLB file.">
+  <title>NLCL — 3D Logo Lab</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script type="importmap">
+    {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}
+  </script>
+  <style>
+    :root{color-scheme:dark;--bg:#080910;--panel:#11131e;--ink:#f4f4fa;--muted:#a3a8ba;--dim:#777d93;--line:#ffffff18;--violet:#a88bff;--cyan:#69e8da;--pink:#ff86b3;--mono:'DM Mono',monospace;--sans:'Space Grotesk',sans-serif}
+    *{box-sizing:border-box}html{min-height:100%;background:var(--bg)}body{min-height:100vh;margin:0;color:var(--ink);font-family:var(--sans);background:radial-gradient(ellipse at 50% 40%,#4a31752a,transparent 44%),radial-gradient(ellipse at 5% 90%,#007b7920,transparent 40%),var(--bg);overflow-x:hidden}.top{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;width:min(1160px,calc(100% - 44px));height:76px;margin:auto;border-bottom:1px solid #ffffff0d}.brand{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font-weight:700;letter-spacing:.1em}.brand-mark{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:linear-gradient(140deg,var(--cyan),var(--violet));color:#090a12}.back{color:var(--muted);font-size:13px;text-decoration:none}.back:hover{color:var(--cyan)}main{width:min(1160px,calc(100% - 44px));margin:auto}.intro{padding:42px 0 0;text-align:center}.eyebrow{display:inline-flex;align-items:center;gap:9px;color:var(--cyan);font:10px var(--mono);letter-spacing:.15em;text-transform:uppercase}.dot{width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 14px var(--cyan);animation:pulse 2s infinite}.intro h1{margin:14px 0 8px;font-size:clamp(34px,6vw,58px);letter-spacing:-.06em;line-height:1}.gradient{color:transparent;background:linear-gradient(100deg,#d2b7ff,#9c8bff 45%,#63e6d8);background-clip:text;-webkit-background-clip:text}.intro p{max-width:620px;margin:12px auto;color:var(--muted);font-size:14px;line-height:1.75}.stage{position:relative;height:min(62vh,590px);min-height:390px;margin:7px 0 0;overflow:hidden;border:1px solid #ffffff10;border-radius:20px;background:radial-gradient(ellipse at 50% 47%,#31264f33,transparent 45%),linear-gradient(145deg,#10121d99,#08091055)}.stage:before{content:'';position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);background-size:46px 46px;mask-image:radial-gradient(ellipse at center,#000 10%,transparent 75%);opacity:.5}.stage:after{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 35%,#08091099 100%)}canvas{position:absolute;inset:0;width:100%;height:100%;outline:none}.scene-label{position:absolute;z-index:1;padding:8px 11px;border:1px solid #ffffff1b;border-radius:8px;background:#10121dd9;color:#b6bbce;font:10px var(--mono);backdrop-filter:blur(10px);box-shadow:0 8px 28px #0005;pointer-events:none}.label-intent{left:7%;top:17%}.label-tokens{right:7%;top:25%;color:var(--cyan)}.label-ir{left:11%;bottom:17%;color:#c6aaff}.label-targets{right:9%;bottom:15%;color:#ffacd0}.stage-hint{position:absolute;bottom:15px;left:50%;z-index:2;transform:translateX(-50%);color:#9095a9;font:9px var(--mono);letter-spacing:.05em;white-space:nowrap;pointer-events:none}.controls{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:9px;margin:17px auto 0}.control{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:39px;padding:9px 14px;border:1px solid var(--line);border-radius:8px;background:#ffffff06;color:var(--ink);font-size:11px;font-weight:600;cursor:pointer;transition:transform .2s,border-color .2s,background .2s}.control:hover{transform:translateY(-2px);border-color:#a88bff88;background:#ffffff0b}.control.primary{border:0;background:linear-gradient(110deg,#c1a8ff,#72e9dc);color:#090a12}.control:disabled{opacity:.55;cursor:wait;transform:none}.swatches{display:flex;align-items:center;gap:8px;margin-left:5px;padding-left:13px;border-left:1px solid var(--line)}.swatch{width:20px;height:20px;border:2px solid #ffffff22;border-radius:50%;cursor:pointer;transition:transform .2s,border-color .2s}.swatch:hover,.swatch.active{transform:scale(1.17);border-color:#fff}.swatch.violet{background:linear-gradient(135deg,#d1b3ff,#7651d3)}.swatch.cyan{background:linear-gradient(135deg,#9affef,#168e8c)}.swatch.rose{background:linear-gradient(135deg,#ffc0d9,#b94986)}.info{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:25px 0 54px}.info article{padding:16px;border:1px solid #ffffff12;border-radius:11px;background:#ffffff04}.info b{display:block;margin-bottom:5px;color:var(--ink);font-size:12px}.info span{color:var(--muted);font-size:11px;line-height:1.65}.status{position:fixed;right:15px;bottom:14px;z-index:4;color:#737b8f;font:9px var(--mono)}.status.error{color:var(--pink)}.footer{padding:20px 0;border-top:1px solid #ffffff10;color:var(--dim);font-size:10px;text-align:center}.footer a{color:var(--muted);text-decoration:none}.footer a:hover{color:var(--cyan)}
+    @keyframes pulse{50%{opacity:.35;transform:scale(.75)}}
+    @media(max-width:650px){.top{width:calc(100% - 30px);height:64px}main{width:calc(100% - 30px)}.intro{padding-top:32px}.intro p{font-size:13px}.stage{height:55vh;min-height:360px;max-height:490px;border-radius:14px}.scene-label{padding:7px 8px;font-size:8px}.label-intent{left:3%;top:14%}.label-tokens{right:3%;top:23%}.label-ir{left:4%;bottom:17%}.label-targets{right:3%;bottom:14%}.stage-hint{font-size:8px}.controls{gap:7px}.control{padding:8px 10px;font-size:10px}.swatches{gap:6px;padding-left:9px}.info{grid-template-columns:1fr;margin:18px 0 35px;gap:8px}.info article{padding:13px}.status{bottom:5px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+  </style>
+</head>
+<body>
+  <header class="top"><a class="brand" href="index.html"><span class="brand-mark">N</span><span>NLCL</span></a><a class="back" href="index.html">← Back to project</a></header>
+  <main>
+    <section class="intro"><div class="eyebrow"><span class="dot"></span> Interactive identity concept</div><h1>A mark with <span class="gradient">dimension.</span></h1><p>A 3D interpretation of NLCL's core idea: human intent becomes semantic structure, stays persistent, then travels toward many computational targets. Drag to explore. Export the editable scene as a GLB model.</p></section>
+    <section class="stage" id="stage" aria-label="Interactive three-dimensional NLCL logo"><canvas id="logo-canvas" aria-label="Rotating 3D NLCL logo"></canvas><span class="scene-label label-intent">human intent</span><span class="scene-label label-tokens">semantic tokens</span><span class="scene-label label-ir">persistent IR</span><span class="scene-label label-targets">many targets</span><span class="stage-hint">DRAG TO ROTATE · SCROLL TO ZOOM</span></section>
+    <div class="controls"><button class="control" id="motion-toggle" type="button">Ⅱ &nbsp; Pause animation</button><button class="control primary" id="export" type="button">↓ &nbsp; Export 3D model (.glb)</button><div class="swatches" aria-label="Logo color theme"><button class="swatch violet active" data-theme="violet" aria-label="Violet and cyan theme" title="Violet / cyan"></button><button class="swatch cyan" data-theme="cyan" aria-label="Cyan theme" title="Cyan"></button><button class="swatch rose" data-theme="rose" aria-label="Rose theme" title="Rose"></button></div></div>
+    <section class="info" aria-label="Logo design notes"><article><b>Built as actual 3D geometry</b><span>Sphere, raised NL monogram, orbital tracks, and satellite nodes are meshes—not a flat image or CSS mock-up.</span></article><article><b>Made to move</b><span>Continuous orbital motion, pointer parallax, direct drag rotation, and scroll-wheel zoom. Motion can be paused.</span></article><article><b>Ready to take further</b><span>Export a GLB scene, then open it in Blender, Spline, or another 3D tool to refine materials, lighting, and animation.</span></article></section>
+  </main>
+  <footer class="footer">NLCL · Independent research prototype · <a href="https://github.com/anonymous14725/nlcl">Open-source project ↗</a></footer>
+  <div class="status" id="status" role="status">Initializing 3D scene…</div>
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+
+    const canvas = document.getElementById('logo-canvas');
+    const stage = document.getElementById('stage');
+    const status = document.getElementById('status');
+    const exportButton = document.getElementById('export');
+    const motionButton = document.getElementById('motion-toggle');
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x080910, 0.035);
+    const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 100);
+    camera.position.set(0, 0.45, 8.5);
+    const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.18;
+
+    scene.add(new THREE.AmbientLight(0x9d8bce, 1.15));
+    const keyLight = new THREE.PointLight(0xdac6ff, 65, 18); keyLight.position.set(-3.2, 3.4, 4.2); scene.add(keyLight);
+    const cyanLight = new THREE.PointLight(0x51e9db, 28, 12); cyanLight.position.set(3.2, -1.2, 2); scene.add(cyanLight);
+    const rimLight = new THREE.PointLight(0x754bcb, 45, 15); rimLight.position.set(1, 3, -3); scene.add(rimLight);
+
+    const logo = new THREE.Group(); scene.add(logo);
+    const coreMaterial = new THREE.MeshPhysicalMaterial({ color: 0x352856, metalness: 0.48, roughness: 0.27, clearcoat: 0.85, clearcoatRoughness: 0.16, emissive: 0x28164e, emissiveIntensity: 0.62 });
+    const core = new THREE.Mesh(new THREE.SphereGeometry(1.42, 96, 72), coreMaterial); core.name = 'NLCL — dimensional core'; logo.add(core);
+
+    const mark = new THREE.Group(); mark.name = 'NLCL — raised monogram';
+    const markMaterial = new THREE.MeshPhysicalMaterial({ color: 0xe7ddff, metalness: 0.42, roughness: 0.22, clearcoat: 1, emissive: 0x9272ff, emissiveIntensity: 0.28 });
+    const cyanMaterial = new THREE.MeshPhysicalMaterial({ color: 0x8cfff0, metalness: 0.38, roughness: 0.2, clearcoat: 1, emissive: 0x20ddca, emissiveIntensity: 0.42 });
+    const barGeo = new THREE.BoxGeometry(0.17, 0.93, 0.16);
+    const leftBar = new THREE.Mesh(barGeo, markMaterial); leftBar.position.set(-0.31, 0, 1.34); mark.add(leftBar);
+    const rightBar = new THREE.Mesh(barGeo, cyanMaterial); rightBar.position.set(0.31, 0, 1.34); mark.add(rightBar);
+    const diagonal = new THREE.Mesh(new THREE.BoxGeometry(0.17, 1.08, 0.16), markMaterial); diagonal.position.set(0, 0, 1.35); diagonal.rotation.z = -0.61; mark.add(diagonal);
+    logo.add(mark);
+
+    const orbitGroup = new THREE.Group(); orbitGroup.name = 'NLCL — orbital semantic pathways'; logo.add(orbitGroup);
+    const orbitMaterials = [
+      new THREE.MeshStandardMaterial({ color: 0xb9a0ff, metalness: 0.65, roughness: 0.28, emissive: 0x5939a6, emissiveIntensity: 0.32 }),
+      new THREE.MeshStandardMaterial({ color: 0x76f2e3, metalness: 0.55, roughness: 0.25, emissive: 0x0d897e, emissiveIntensity: 0.48 }),
+      new THREE.MeshStandardMaterial({ color: 0x8770b8, metalness: 0.6, roughness: 0.34, emissive: 0x301b59, emissiveIntensity: 0.22 })
+    ];
+    const ringSpecs = [
+      { radius: 1.76, tube: 0.012, tilt: 0.92, spin: 0.18, material: orbitMaterials[0] },
+      { radius: 1.96, tube: 0.009, tilt: 1.12, spin: -0.13, material: orbitMaterials[1] },
+      { radius: 2.17, tube: 0.006, tilt: 0.78, spin: 0.09, material: orbitMaterials[2] }
+    ];
+    const satellites = [];
+    ringSpecs.forEach((spec, index) => {
+      const path = new THREE.Group(); path.rotation.x = spec.tilt; path.rotation.y = index * 0.63; path.name = `Semantic orbit ${index + 1}`; orbitGroup.add(path);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(spec.radius, spec.tube, 12, 220), spec.material); ring.name = `Orbit track ${index + 1}`; path.add(ring);
+      const nodeMaterial = index === 1 ? cyanMaterial : markMaterial;
+      const node = new THREE.Mesh(new THREE.SphereGeometry(index === 1 ? 0.075 : 0.06, 24, 18), nodeMaterial); node.name = `Semantic satellite ${index + 1}`;
+      node.position.set(spec.radius, 0, 0); path.add(node);
+      const second = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 12), cyanMaterial); second.position.set(-spec.radius, 0, 0); path.add(second);
+      satellites.push({ path, speed: spec.spin, index });
+    });
+
+    const starGeometry = new THREE.BufferGeometry();
+    const starPositions = new Float32Array(500 * 3);
+    for (let i = 0; i < 500; i++) { starPositions[i * 3] = (Math.random() - .5) * 15; starPositions[i * 3 + 1] = (Math.random() - .5) * 9; starPositions[i * 3 + 2] = -2 - Math.random() * 8; }
+    starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    const stars = new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: 0xa999df, size: 0.018, transparent: true, opacity: 0.68, sizeAttenuation: true })); scene.add(stars);
+
+    let targetX = 0, targetY = 0, dragging = false, previousX = 0, previousY = 0, userSpinX = 0, userSpinY = 0, zoom = 0, animationOn = !reducedMotion, lastTime = 0;
+    const setSize = () => { const rect = stage.getBoundingClientRect(); renderer.setSize(rect.width, rect.height, false); camera.aspect = rect.width / rect.height; camera.updateProjectionMatrix(); };
+    new ResizeObserver(setSize).observe(stage); setSize();
+
+    stage.addEventListener('pointermove', event => {
+      const rect = stage.getBoundingClientRect(); targetY = ((event.clientX - rect.left) / rect.width - .5) * 0.55; targetX = ((event.clientY - rect.top) / rect.height - .5) * 0.34;
+      if (dragging) { userSpinY += (event.clientX - previousX) * 0.008; userSpinX += (event.clientY - previousY) * 0.008; previousX = event.clientX; previousY = event.clientY; }
+    });
+    stage.addEventListener('pointerdown', event => { dragging = true; previousX = event.clientX; previousY = event.clientY; stage.setPointerCapture(event.pointerId); });
+    stage.addEventListener('pointerup', () => { dragging = false; });
+    stage.addEventListener('pointercancel', () => { dragging = false; });
+    stage.addEventListener('pointerleave', () => { if (!dragging) { targetX = 0; targetY = 0; } });
+    stage.addEventListener('wheel', event => { event.preventDefault(); zoom = THREE.MathUtils.clamp(zoom + event.deltaY * 0.002, -1.1, 2.5); }, { passive: false });
+
+    function animate(time = 0) {
+      requestAnimationFrame(animate);
+      const delta = Math.min((time - (lastTime || time)) / 1000, 0.05); lastTime = time;
+      if (animationOn) {
+        logo.rotation.y += delta * 0.12;
+        orbitGroup.rotation.y += delta * 0.045;
+        satellites.forEach(item => { item.path.rotation.z += delta * item.speed; });
+        stars.rotation.y += delta * 0.003;
+      }
+      logo.rotation.x += (targetX + userSpinX - logo.rotation.x) * Math.min(delta * 3, 1);
+      logo.rotation.y += (targetY + userSpinY - logo.rotation.y) * Math.min(delta * 3, 1);
+      camera.position.z += (8.5 + zoom - camera.position.z) * Math.min(delta * 4, 1);
+      keyLight.position.x = -3.2 + targetY * 2;
+      renderer.render(scene, camera);
+    }
+    animate();
+    status.textContent = '3D scene ready · Drag to rotate';
+
+    motionButton.addEventListener('click', () => {
+      animationOn = !animationOn;
+      motionButton.innerHTML = animationOn ? 'Ⅱ &nbsp; Pause animation' : '▶ &nbsp; Play animation';
+    });
+
+    const themes = {
+      violet: { core: 0x352856, glow: 0x28164e, mark: 0xe7ddff, markGlow: 0x9272ff, orbit: 0xb9a0ff, light: 0xdac6ff },
+      cyan: { core: 0x153d40, glow: 0x0c3737, mark: 0xcafff7, markGlow: 0x31e4d1, orbit: 0x72f4e3, light: 0x8ffff0 },
+      rose: { core: 0x49243f, glow: 0x40172f, mark: 0xffe0f0, markGlow: 0xff71b3, orbit: 0xff9bc5, light: 0xffc1dc }
+    };
+    document.querySelectorAll('.swatch').forEach(button => button.addEventListener('click', () => {
+      const theme = themes[button.dataset.theme]; if (!theme) return;
+      coreMaterial.color.setHex(theme.core); coreMaterial.emissive.setHex(theme.glow); markMaterial.color.setHex(theme.mark); markMaterial.emissive.setHex(theme.markGlow); orbitMaterials[0].color.setHex(theme.orbit); keyLight.color.setHex(theme.light);
+      document.querySelectorAll('.swatch').forEach(item => item.classList.toggle('active', item === button));
+    }));
+
+    exportButton.addEventListener('click', async () => {
+      exportButton.disabled = true; exportButton.textContent = 'Preparing 3D model…';
+      try {
+        const exporter = new GLTFExporter();
+        const result = await exporter.parseAsync(logo, { binary: true, onlyVisible: true, trs: false });
+        const blob = new Blob([result], { type: 'model/gltf-binary' });
+        const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = 'nlcl-3d-logo.glb'; link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1200); status.textContent = 'GLB exported · Open it in Blender or Spline';
+      } catch (error) { console.error(error); status.textContent = 'Export failed · Try a recent desktop browser'; status.classList.add('error'); }
+      finally { exportButton.disabled = false; exportButton.innerHTML = '↓ &nbsp; Export 3D model (.glb)'; }
+    });
+
+    if (reducedMotion) { animationOn = false; motionButton.innerHTML = '▶ &nbsp; Play animation'; }
+    if (!renderer.capabilities.isWebGL2 && !renderer.capabilities.isWebGL) status.textContent = 'WebGL is unavailable in this browser';
+  </script>
+</body>
+</html>
