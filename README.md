@@ -114,6 +114,26 @@ The interpreter applies operations to a persistent state and asks for clarificat
 | Modules | `nlcl/modules/` | Domain-specific generators and tools |
 | Terminal | `nlcl/shell.py` | Interpret terminal requests and verify command effects in a sandbox |
 | Benchmark | `nlcl/bench/` | Reproducible evaluation suites |
+| Three-level autonomy layer | `nlcl_invariance/` | Invariance gate, Schur/Krylov restructuring, constrained self-modification (docs/INVARIANCE.md) |
+
+### Three-level autonomy layer (invariance)
+
+On top of the symbolic core sits an additive research package, `nlcl_invariance`,
+that makes autonomy measurable instead of anecdotal: a Level-1 runtime gate
+that rejects operations leaking out of the discovered invariant subspace
+(InvRes 0.0195 -> 0.0 at a 3.5% rejection rate), Level-2 invariant-subspace
+discovery via ordered Schur decomposition with a Krylov fallback, and Level-3
+constrained self-modification by projected gradient descent.  The syntactic
+type system, the invariance transparency matrix and the full benchmark are
+part of the package:
+
+```bash
+python -m nlcl invariance        # full benchmark (also embedded in python -m nlcl.bench)
+python -m nlcl_invariance selftest
+```
+
+See docs/INVARIANCE.md for the architecture mapping and how to read the
+results.
 
 ## Code-generation domains
 

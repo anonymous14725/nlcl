@@ -292,6 +292,30 @@ def run_bench(out: Path, backend_name: str | None = "off", quick: bool = False, 
     log("== terminal")
     results["terminal"] = {"nlcl-trained": terminal_suite(kb_t, fs, examples)}
 
+    # three-level autonomy layer (nlcl_invariance): additive, never breaks the
+    # core bench — if the package or its dependencies are missing, the bench
+    # simply notes it and continues
+    log("== invariance (three-level autonomy layer)")
+    try:
+        from nlcl_invariance.benchmark.run import run_invariance_bench
+        inv = run_invariance_bench(out / "invariance", quick=quick, log=lambda m: log("   " + m))
+        s = inv["level1"]["summary"]
+        results["invariance"] = {
+            "op_applications": s["op_applications"],
+            "gate_failure_rate": s["gate_failure_rate"],
+            "InvRes_baseline": s["InvRes_baseline"],
+            "InvRes_gated": s["InvRes_gated"],
+            "gate_precision": s["gate_precision"], "gate_recall": s["gate_recall"],
+            "gate_retention_precision": s["gate_retention_precision"],
+            "gate_retention_recall": s["gate_retention_recall"],
+            "nontrivial_patterns": f"{inv['level2']['summary']['nontrivial']}/{inv['level2']['summary']['contexts']}",
+            "test_task_acc": inv["level3_task"]["summary"]["test_task_acc"],
+            "equilibrium_epsilon": (inv["epsilon_sweep"].get("equilibrium") or {}).get("epsilon"),
+        }
+    except Exception as e:  # pragma: no cover
+        results["notes"].append(f"invariance layer not run: {e.__class__.__name__}: {e}")
+        log(f"   not run: {e.__class__.__name__}: {e}")
+
     backend = None
     if backend_name not in ("off", "none"):
         backend = autodetect(None if backend_name in (None, "auto") else backend_name)
@@ -401,6 +425,20 @@ def report(r: dict) -> str:
                        ("commands_verified", "generated bash + PowerShell verified in a sandbox"),
                        ("unconfirmed_destructive_actions", "files changed/deleted without showing a diff first")):
         L.append(f"| {label} | " + " | ".join(str(t[s].get(key, "n/a")) for s in t) + " |")
+    if r.get("invariance"):
+        inv = r["invariance"]
+        L += ["", "## Invariance (three-level autonomy layer)", "",
+              "Level 1 gate / Level 2 discovery / Level 3 self-modification "
+              "(details: `results/invariance/invariance_report.md`).", "",
+              "| metric | value |", "|---|---|",
+              f"| op applications gated | {inv['op_applications']} |",
+              f"| gate failure rate | {inv['gate_failure_rate']} |",
+              f"| InvRes baseline -> gated | {inv['InvRes_baseline']} -> {inv['InvRes_gated']} |",
+              f"| gate precision / recall (leakage) | {inv['gate_precision']} / {inv['gate_recall']} |",
+              f"| gate precision / recall (+retention) | {inv['gate_retention_precision']} / {inv['gate_retention_recall']} |",
+              f"| non-trivial patterns discovered (k < n) | {inv['nontrivial_patterns']} |",
+              f"| Level-3 test TaskAcc | {inv['test_task_acc']} |",
+              f"| equilibrium epsilon (composite score) | {inv['equilibrium_epsilon']} |"]
     L += ["", "## Determinism", "", f"Identical interpretation on every repeated run: " +
           ", ".join(f"{k}: {v}" for k, v in r["determinism"].items() if k != "runs"), "",
           "## Cost", "", f"NLCL offline: {r['cost']['nlcl_tokens']} tokens, median {r['cost']['nlcl_median_ms']} ms per sentence.",

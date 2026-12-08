@@ -36,6 +36,18 @@ def _run_bench(argv):
     return m(argv)
 
 
+def _run_invariance(argv):
+    # Three-level autonomy layer (nlcl_invariance package): Level 1 gate,
+    # Level 2 discovery, Level 3 self-modification, and its benchmark.
+    # No args -> the full benchmark; otherwise the subcommand passes through:
+    #   python -m nlcl invariance bench [--quick ...]
+    #   python -m nlcl invariance autonomy [--all | --scenario NAME | --list]
+    #   python -m nlcl invariance autonomy -i [--seed NAME]   (live loop)
+    #   python -m nlcl invariance gate | discover | selftest
+    from nlcl_invariance.__main__ import main as m
+    return m(["bench"] if not argv else list(argv))
+
+
 # `python -m nlcl <name> ...` forwards to the same tool that `python -m nlcl.<module>` runs
 SUBCOMMANDS = {
     "concept": (_run_concept, "graph recognizer: paraphrase -> canonical NLCL (deterministic, offline; --demo --selftest --json)"),
@@ -43,6 +55,7 @@ SUBCOMMANDS = {
     "selftest": (_run_selftest, "domain-level self-test of the pre-registered grammar families"),
     "auto": (_run_auto, "autopilot: cycle|daemon|bench|status|rollback|diagnose|plan|schedule|agent|learn|audit|selfrepair"),
     "bench": (_run_bench, "reproducible benchmark (optionally: bench lockbox)"),
+    "invariance": (_run_invariance, "three-level autonomy layer: bench (default) | autonomy [--all|--scenario NAME|--list | -i [--seed NAME] live loop] | gate | discover | selftest"),
 }
 SUBCOMMANDS["autopilot"] = SUBCOMMANDS["auto"]
 
@@ -78,10 +91,20 @@ def main(argv=None) -> int:
     ap.add_argument("--build", action="store_true", help="build after running the script")
     ap.add_argument("--run", action="store_true", help="build and run after the script")
     ap.add_argument("-c", "--command", action="append", help="instruction to execute (repeatable)")
+    ap.add_argument("--autonomy", action="store_true",
+                    help="run every state-changing op through the three-level invariance gate "
+                         "(Level-2 discovery, Level-1 gate + cosine rule, Level-3 repair with its "
+                         "intent cost; ':pattern'/':metrics' inside show the live pattern)")
     a = ap.parse_args(args)
 
     s = Session(a.project, backend=a.backend, mode=a.mode, outdir=a.out, vocab_path=a.vocab,
                 trace=a.trace, auto_yes=a.yes or not a.confirm)
+    gate = None
+    if a.autonomy:
+        from nlcl_invariance.integration import AutonomyGate
+        gate = AutonomyGate.attach(s, out=print)
+        print("== autonomy: the three-level gate is ACTIVE "
+              "(state ops are gated; ':pattern' / ':metrics' inspect it)")
 
     def emit(lines):
         for ln in lines:
@@ -97,7 +120,7 @@ def main(argv=None) -> int:
             if ln.strip() and not ln.strip().startswith("#"):
                 print(f"> {ln.strip()}")
             try:
-                emit(s.handle(ln))
+                emit(gate.handle(ln) if gate else s.handle(ln))
             except EOFError:
                 return 0
         if s.pending:
@@ -133,7 +156,7 @@ def main(argv=None) -> int:
             print(buf.getvalue(), end="")
             continue
         try:
-            emit(s.handle(line))
+            emit(gate.handle(line) if gate else s.handle(line))
         except EOFError:
             return 0
         except Exception as e:  # never crash the REPL
