@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10100e">
+  <meta name="description" content="Read the NLCL invariance benchmark report in an immersive, in-site PDF viewer.">
+  <title>Research Report — NLCL</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root{color-scheme:dark;--bg:#10100e;--panel:#191915;--line:#ffffff1a;--ink:#f2efe7;--muted:#aaa89e;--gold:#e4c879;--orange:#ff916a;--mono:'DM Mono',monospace;--sans:'Space Grotesk',sans-serif}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 82% 0%,#5143213d,transparent 36%),var(--bg);color:var(--ink);font:15px/1.6 var(--sans)}a{color:inherit;text-decoration:none}.shell{width:min(1280px,calc(100% - 42px));margin:auto}.top{height:72px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}.brand{font-weight:700;letter-spacing:.12em}.brand span{color:var(--gold)}.top .back{font:10px var(--mono);color:var(--muted)}.hero{padding:54px 0 34px;display:grid;grid-template-columns:1fr auto;align-items:end;gap:25px}.eyebrow{font:10px var(--mono);letter-spacing:.17em;text-transform:uppercase;color:var(--gold)}h1{font-size:clamp(38px,6vw,67px);line-height:1;letter-spacing:-.065em;margin:14px 0 11px}.hero p{color:var(--muted);margin:0;max-width:650px}.actions{display:flex;gap:9px;flex-wrap:wrap}.button{display:inline-flex;align-items:center;gap:9px;padding:11px 15px;border:1px solid var(--line);border-radius:7px;font:10px var(--mono);transition:.2s}.button:hover{border-color:var(--gold);color:var(--gold);transform:translateY(-2px)}.button.primary{background:var(--gold);color:#17140b;border-color:var(--gold);font-weight:500}.facts{display:flex;gap:9px;flex-wrap:wrap;margin:15px 0 23px}.fact{border:1px solid var(--line);border-radius:5px;padding:7px 10px;color:var(--muted);font:9px var(--mono);letter-spacing:.04em}.fact b{color:var(--gold);font-weight:500}.viewer{position:relative;height:min(75vh,920px);min-height:440px;border:1px solid #e4c87944;border-radius:12px;overflow:hidden;background:#211e18;box-shadow:0 25px 100px #0008}.viewer:before{content:'OPENING THE RESEARCH PAPER';position:absolute;inset:0;display:grid;place-items:center;color:var(--gold);font:10px var(--mono);letter-spacing:.15em;animation:pulse 1.4s ease-in-out infinite;pointer-events:none}iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}.caption{display:flex;justify-content:space-between;gap:15px;padding:13px 2px;color:#77766f;font:9px var(--mono)}.other{margin:40px 0 55px;padding:20px 22px;border-left:2px solid var(--orange);background:linear-gradient(90deg,#ff916a12,transparent);color:var(--muted);font-size:13px}.other strong{color:var(--ink)}footer{padding:22px 0;border-top:1px solid var(--line);font:9px var(--mono);color:#77766f}@keyframes pulse{50%{opacity:.35}}@media(max-width:680px){.shell{width:calc(100% - 28px)}.hero{grid-template-columns:1fr;padding-top:40px}.actions{justify-content:flex-start}.viewer{height:70vh;min-height:380px}.caption{flex-direction:column;gap:4px}}@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+  </style>
+</head>
+<body>
+  <header class="shell top"><a class="brand" href="./">NLCL <span>· RESEARCH ARCHIVE</span></a><a class="back" href="./code.html">← EXPLORE THE CODE ATLAS</a></header>
+  <main class="shell">
+    <section class="hero"><div><div class="eyebrow">Research paper · Native in-page reader</div><h1>Evidence, in context.</h1><p>Read the NLCL invariance benchmark report without leaving the website. The document is embedded below; open the original PDF or download a copy whenever you like.</p></div><div class="actions"><a class="button primary" href="docs/invariance-benchmark-report.pdf" target="_blank" rel="noopener noreferrer">↗ OPEN PDF</a><a class="button" href="docs/invariance-benchmark-report.pdf" download>↓ DOWNLOAD</a></div></section>
+    <div class="facts"><span class="fact">DOCUMENT <b>BENCHMARK REPORT</b></span><span class="fact">FORMAT <b>PDF</b></span><span class="fact">VIEW <b>EMBEDDED</b></span><span class="fact">SOURCE <b>NLCL / DOCS</b></span></div>
+    <section class="viewer" aria-label="Embedded NLCL benchmark report PDF"><iframe src="docs/invariance-benchmark-report.pdf#view=FitH" title="NLCL invariance benchmark report PDF" loading="eager"></iframe></section>
+    <div class="caption"><span>NLCL INVARIANCE BENCHMARK REPORT · PDF</span><span>If the document does not appear, use “Open PDF” above or <a href="docs/invariance-benchmark-report.pdf" style="color:var(--gold)">view the original file</a>.</span></div>
+    <aside class="other"><strong>About this document.</strong> The report is served directly from this repository’s <code>docs/</code> folder. PDF display controls depend on your browser; the open and download actions remain available on mobile and desktop.</aside>
+  </main>
+  <footer class="shell">NLCL · Independent open-source research prototype · Not affiliated with or endorsed by Anthropic.</footer>
+</body>
+</html>
