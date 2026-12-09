@@ -37,14 +37,14 @@ def _run_bench(argv):
 
 
 def _run_invariance(argv):
-    # Three-level autonomy layer (nlcl_invariance package): Level 1 gate,
+    # Three-level autonomy layer (nlcl.autonomy package): Level 1 gate,
     # Level 2 discovery, Level 3 self-modification, and its benchmark.
     # No args -> the full benchmark; otherwise the subcommand passes through:
     #   python -m nlcl invariance bench [--quick ...]
     #   python -m nlcl invariance autonomy [--all | --scenario NAME | --list]
     #   python -m nlcl invariance autonomy -i [--seed NAME]   (live loop)
     #   python -m nlcl invariance gate | discover | selftest
-    from nlcl_invariance.__main__ import main as m
+    from nlcl.autonomy.__main__ import main as m
     return m(["bench"] if not argv else list(argv))
 
 
@@ -91,20 +91,21 @@ def main(argv=None) -> int:
     ap.add_argument("--build", action="store_true", help="build after running the script")
     ap.add_argument("--run", action="store_true", help="build and run after the script")
     ap.add_argument("-c", "--command", action="append", help="instruction to execute (repeatable)")
-    ap.add_argument("--autonomy", action="store_true",
+    ap.add_argument("--autonomy", dest="autonomy", action="store_true", default=None,
                     help="run every state-changing op through the three-level invariance gate "
                          "(Level-2 discovery, Level-1 gate + cosine rule, Level-3 repair with its "
-                         "intent cost; ':pattern'/':metrics' inside show the live pattern)")
+                         "intent cost; ':pattern'/':metrics' inside show the live pattern). "
+                         "UNKNOWN words are researched on the open web and the rules grow "
+                         "through the same gate ('create a quadcopter called scout'; "
+                         "':growth' lists what was learned). This is the DEFAULT for the "
+                         "interactive session; scripts opt in with this flag.")
+    ap.add_argument("--no-autonomy", dest="autonomy", action="store_false",
+                    help="run the plain session without the three-level gate "
+                         "(also the default for scripts and -c commands)")
     a = ap.parse_args(args)
 
     s = Session(a.project, backend=a.backend, mode=a.mode, outdir=a.out, vocab_path=a.vocab,
                 trace=a.trace, auto_yes=a.yes or not a.confirm)
-    gate = None
-    if a.autonomy:
-        from nlcl_invariance.integration import AutonomyGate
-        gate = AutonomyGate.attach(s, out=print)
-        print("== autonomy: the three-level gate is ACTIVE "
-              "(state ops are gated; ':pattern' / ':metrics' inspect it)")
 
     def emit(lines):
         for ln in lines:
@@ -115,6 +116,21 @@ def main(argv=None) -> int:
         lines = Path(a.script).read_text(encoding="utf-8-sig").splitlines()
     if a.command:
         lines += a.command
+
+    # The live architecture is the DEFAULT experience of `python -m nlcl`: the
+    # interactive session boots the three-level gate.  Scripts and -c commands
+    # stay lightweight unless they opt in with --autonomy.
+    use_gate = a.autonomy if a.autonomy is not None else not lines
+    gate = None
+    if use_gate:
+        from nlcl.autonomy.integration import AutonomyGate
+        gate = AutonomyGate.attach(s, out=print)
+        print("== autonomy LIVE: the three-level gate is ACTIVE (every state op is "
+              "discovered, gated and repairable; unknown words are researched on "
+              "the open web and grown through the same gate)")
+        print("   inspect: :pattern  :metrics  :history  :growth  :lookup <word>  "
+              ":research on|off  :forget <word>")
+
     if lines:
         for ln in lines:
             if ln.strip() and not ln.strip().startswith("#"):
@@ -131,8 +147,12 @@ def main(argv=None) -> int:
             emit(s.build())
         return 0
 
-    print(f"NLCL {__version__} - natural language computational language. ':help' for help, ':quit' to exit.")
-    print(f"backend: {s.backend or 'offline rules'}   domains: {', '.join(s.modules)}")
+    if gate:
+        print(f"NLCL {__version__} — live three-level autonomy. ':help' for help, ':quit' to exit.")
+        print(f"backend: {s.backend or 'offline rules'}   domains: {', '.join(s.modules)}")
+    else:
+        print(f"NLCL {__version__} - natural language computational language. ':help' for help, ':quit' to exit.")
+        print(f"backend: {s.backend or 'offline rules'}   domains: {', '.join(s.modules)}")
     while True:
         try:
             prompt = "? " if s.pending or s.llm_question else "> "

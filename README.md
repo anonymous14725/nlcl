@@ -75,8 +75,8 @@ CONNECT(target=temp, dst=monitor, via=http, properties={"fields": ["temperature"
 Everything is reachable from `python -m nlcl`. The classic `python -m nlcl.<module>` forms still work and are equivalent.
 
 ```bash
-python -m nlcl                                   # interactive session
-python -m nlcl script.nl [--build|--run]         # run a script of instructions
+python -m nlcl                                   # interactive session (live three-level autonomy gate)
+python -m nlcl script.nl [--build|--run]         # run a script of instructions (plain; add --autonomy to gate it)
 python -m nlcl -c "create a python dashboard"    # one or more instructions (repeatable)
 
 python -m nlcl concept "please spin up a game villain called gafolog"   # graph recognizer (deterministic, offline)
@@ -114,22 +114,27 @@ The interpreter applies operations to a persistent state and asks for clarificat
 | Modules | `nlcl/modules/` | Domain-specific generators and tools |
 | Terminal | `nlcl/shell.py` | Interpret terminal requests and verify command effects in a sandbox |
 | Benchmark | `nlcl/bench/` | Reproducible evaluation suites |
-| Three-level autonomy layer | `nlcl_invariance/` | Invariance gate, Schur/Krylov restructuring, constrained self-modification (docs/INVARIANCE.md) |
+| Three-level autonomy layer | `nlcl.autonomy/` | Invariance gate, Schur/Krylov restructuring, constrained self-modification (docs/INVARIANCE.md) |
 
 ### Three-level autonomy layer (invariance)
 
-On top of the symbolic core sits an additive research package, `nlcl_invariance`,
-that makes autonomy measurable instead of anecdotal: a Level-1 runtime gate
+The three-level autonomy architecture is built into the `nlcl` package itself
+(`nlcl/autonomy/`) — there is no separate add-on to install or invoke.  It
+makes autonomy measurable instead of anecdotal: a Level-1 runtime gate
 that rejects operations leaking out of the discovered invariant subspace
 (InvRes 0.0195 -> 0.0 at a 3.5% rejection rate), Level-2 invariant-subspace
 discovery via ordered Schur decomposition with a Krylov fallback, and Level-3
 constrained self-modification by projected gradient descent.  The syntactic
 type system, the invariance transparency matrix and the full benchmark are
-part of the package:
+part of the same package.  `python -m nlcl` boots the live architecture by
+default; unknown user words are researched on the open web and grown through
+the same invariance gates.
 
 ```bash
-python -m nlcl invariance        # full benchmark (also embedded in python -m nlcl.bench)
-python -m nlcl_invariance selftest
+python -m nlcl                    # live three-level gate (default interactive session)
+python -m nlcl --no-autonomy        # plain session without the gate
+python -m nlcl invariance          # full benchmark (also embedded in python -m nlcl.bench)
+python -m nlcl invariance selftest
 ```
 
 See docs/INVARIANCE.md for the architecture mapping and how to read the

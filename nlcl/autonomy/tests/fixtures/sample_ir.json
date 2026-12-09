@@ -1,0 +1,61 @@
+{
+ "name": "fixture",
+ "focus": "dashboard_3",
+ "focus_group": [],
+ "default_domain": null,
+ "counter": 3,
+ "entities": [
+  {
+   "id": "esp32_1",
+   "name": "board",
+   "domain": "embedded",
+   "kind": "esp32",
+   "props": {},
+   "behaviors": [],
+   "parent": null
+  },
+  {
+   "id": "sensor_2",
+   "name": "temp",
+   "domain": "embedded",
+   "kind": "sensor",
+   "props": {
+    "subtype": "temperature",
+    "temperature": 0.0
+   },
+   "behaviors": [],
+   "parent": "esp32_1"
+  },
+  {
+   "id": "dashboard_3",
+   "name": "monitor",
+   "domain": "python",
+   "kind": "dashboard",
+   "props": {},
+   "behaviors": [],
+   "parent": null
+  }
+ ],
+ "links": [
+  {
+   "id": "temp_to_monitor",
+   "src": "sensor_2",
+   "dst": "dashboard_3",
+   "via": "http",
+   "props": {
+    "interval_ms": 2000,
+    "fields": [
+     "temperature"
+    ]
+   }
+  }
+ ],
+ "history": [
+  "add an esp32 called board",
+  "add a temperature sensor called temp to board",
+  "create a python dashboard called monitor",
+  "connect temp to monitor via http sending temperature every 2 seconds"
+ ],
+ "patches": [],
+ "shell_log": []
+}

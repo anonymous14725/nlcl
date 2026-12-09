@@ -292,12 +292,12 @@ def run_bench(out: Path, backend_name: str | None = "off", quick: bool = False, 
     log("== terminal")
     results["terminal"] = {"nlcl-trained": terminal_suite(kb_t, fs, examples)}
 
-    # three-level autonomy layer (nlcl_invariance): additive, never breaks the
+    # three-level autonomy layer (nlcl.autonomy): additive, never breaks the
     # core bench — if the package or its dependencies are missing, the bench
     # simply notes it and continues
     log("== invariance (three-level autonomy layer)")
     try:
-        from nlcl_invariance.benchmark.run import run_invariance_bench
+        from nlcl.autonomy.benchmark.run import run_invariance_bench
         inv = run_invariance_bench(out / "invariance", quick=quick, log=lambda m: log("   " + m))
         s = inv["level1"]["summary"]
         results["invariance"] = {

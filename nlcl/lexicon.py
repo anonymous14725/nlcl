@@ -7,6 +7,9 @@ from pathlib import Path
 DIR = Path(__file__).parent / "kb" / "lexicon"
 QUARANTINE: set = set()           # `from` phrases switched off by the autopilot (see autopilot.py)
 USER: dict[str, list] = {}          # rewrites of enabled user modules (see usermod.py)
+# rule growth (nlcl.autonomy.webresearch): [from-phrase] -> [to-phrase] rows the
+# system learned from the open web, replayed on every boot (see RuleGrowth)
+GROWN: list[tuple[list[str], list[str]]] = []
 
 
 @lru_cache(maxsize=1)
@@ -30,6 +33,12 @@ def rewrites() -> list[tuple[list[str], list[str], int]]:
             if tuple(a) not in seen and tuple(a) not in QUARANTINE:
                 out.append((list(a), list(b), n))
                 seen.add(tuple(a))
+    # grown rows (learned from the open web) win over everything: their `from`
+    # words were unknown to the built-in lexicon by construction
+    for a, b in GROWN:
+        if tuple(a) not in QUARANTINE:
+            out.append((list(a), list(b), 1))
+            seen.add(tuple(a))
     return out
 
 
