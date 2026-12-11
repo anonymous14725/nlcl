@@ -140,6 +140,65 @@ python -m nlcl invariance selftest
 See docs/INVARIANCE.md for the architecture mapping and how to read the
 results.
 
+### The Autonomous Research Loop (v3.1)
+
+The four-ring Autonomous Research Loop (ARL, `nlcl/autonomy/research/`) sits
+between the Token Tensor Model and the Level-1 gate, and turns every unknown
+word into a governed learning event — a sandboxed preprocessor, not a plugin:
+
+| Ring | Module | What it does |
+|---|---|---|
+| 1 | `planner.py` | Hypothesis generation (morphology + sentence context + demoted failures), metacognitive source routing, query expansion, API budget |
+| 2 | `retriever.py` | The L1-L4 source matrix (dictionaryapi/wiktionary/wordnet -> wikipedia/datamuse -> stackoverflow/github -> open-web deep fetch), autonomous failover, the deep-fetch mandate (a snippet is never evidence) |
+| 3 | `distiller.py` | E1-E4 evidence grading, vector conflict resolution against live domain centroids, POS verdict |
+| 4 | `reflexive_loop.py` | Failure diagnosis and self-healing: wrong POS -> re-plan; aggressive mapping -> parse-level downgrade; locked rule -> abort; 3 failures -> negative sample |
+
+Everything the rings bring home is committed only through the four
+invariance gates, tested on a **shadow stack** (a snapshot of the live rule
+state — a refused growth never touches the session): G3 locked rules, G4
+utility (the grown rules must parse the triggering sentence), G1 anchor
+replay + G2 model integrity on the rebuilt stack, then an atomic commit with
+full provenance into the growth ledger (`~/.nlcl/growth.json`), the
+metacognitive memory (`~/.nlcl/meta_memory.json`) and the audit trail
+(`~/.nlcl/research_log.jsonl`).  Noun-position words are never rewritten by
+learned verb rows; learned reliability routes future research toward the
+sources that actually worked for each domain bucket; words proven
+unlearnable become negative samples and stop costing research.
+
+```bash
+python -m nlcl                      # unknown words researched -> gated growth (default)
+python -m nlcl --sandbox            # research + gates run, commits blocked
+python -m nlcl --autonomy script.nl # a script, line by line through the gate
+```
+
+Inside the session: `:growth` (what was learned), `:lookup <word>` (research
+one word now), `:audit <word>` (the full provenance trail), `:meta` (learned
+source reliability, failed hypotheses, negative samples), `:sources` (the
+live L1-L4 matrix), `:sandbox on|off`, `:research on|off`, `:forget <word>`.
+
+### The Parallel Tensor-Buffer Architecture (v4.0)
+
+v4.0 turns the input into a FLOW OF TENSOR STATES and the thinking PARALLEL
+(`nlcl/autonomy/v4/`):
+
+| Part | Module | What it does |
+|---|---|---|
+| TBSM | `tensor_buffer.py` | Sentences as overlapping **Tensor Buffers** (`D_s x D_m x E`: grammar tokens x content words x entity slots); buffer-to-buffer transitions by `einsum` contraction with a fitted operator (kept a contraction); OOV **localized to the exact window**; per-buffer energies; trajectory residual vs the pattern subspace |
+| PRO | `parallel_orchestrator.py` | The **Parallel Reasoning Orchestrator**: every POS hypothesis gets its own branch (retrieval + distillation run concurrently); unsupported branches are pruned with the honest reason; the winning branch commits through the same shadow-stack gates — v4.0 parallelizes the thinking, never the safety |
+| DSE | `domain_synthesizer.py` | The **Domain Synthesis Engine**: researches a domain's code (web, or the baked seed), parses the Python ASTs in a parallel pool, extracts classes/attrs/methods, keeps patterns seen in >= 2 files, gates (core replay + own-probe) and **registers a brand-new domain module** — `:synthesize robotics`, then `create a robotics robotarm called arm with position 5` works |
+| HW | `hardware.py` | The **hardware profiler**: detects CPU/RAM/GPU of THIS machine, derives the capability tier (`low/mid/high/max`) and self-tunes the whole stack (research workers, deep-fetch pages, token rank, refit epochs, buffer window, network wall budget). A weak machine throttles itself to the sequential v3.1 loop; a strong one thinks in full parallel |
+
+```bash
+python -m nlcl                        # v4.0 is the live default
+python -m nlcl --profile low|mid|high|max   # pin a tier instead of auto-detect
+NLCL_PROFILE=low NLCL_WORKERS=2 python -m nlcl   # env overrides
+```
+
+Inside the session: `:hw` (the detected device + applied tuning), `:profile <tier>`
+(retune now), `:buffer <sentence>` (the tensor-buffer trajectory with OOV
+localization), `:think <word>` (watch the parallel branches think), `:synthesize <domain>`
+(the domain synthesis engine).
+
 ## Code-generation domains
 
 | Domain | Example output | Free tools and runtimes |

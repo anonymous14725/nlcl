@@ -1,5 +1,58 @@
 # The autonomous agent delivery — what changed and why
 
+## v3.1 — the Fully Autonomous Research Loop (4-ring ARL)
+
+The open-world growth of v2.8 asked one question the loop itself could not
+answer: **who decides what a word means before it is allowed into the
+rules?**  v3.1 gives the decision to a four-ring research loop
+(`nlcl/autonomy/research/`) that sits between the Token Tensor Model and the
+Level-1 gate — a sandboxed preprocessor, not a plugin:
+
+1. **Ring 1 — planning & metacognition** (`planner.py`): POS hypotheses from
+   morphology priors and the position of the word in the user's sentence,
+   with every hypothesis that already died on a gate DEMOTED in
+   `meta_memory.json`; metacognitive routing orders the L1-L4 source matrix
+   by learned per-bucket reliability; queries expand dynamically
+   (`define X`, `X <domain> definition`, compound windows); confident
+   hypotheses spend fewer API calls, retries may spend more.
+2. **Ring 2 — adaptive multi-source retrieval** (`retriever.py`): the tier
+   matrix — L1 authoritative lexicons (dictionaryapi, wiktionary, wordnet),
+   L2 technical/encyclopedic (wikipedia, datamuse, searches), L3 engineering
+   (stackoverflow, github), L4 the open web — queried concurrently with a
+   bounded pool, with autonomous failover when a tier stays silent and the
+   **deep-fetch mandate** (a search snippet is NEVER evidence: the result
+   page is fetched and its definition sentences extracted).
+3. **Ring 3 — evidence distillation** (`distiller.py`): E1 (authoritative
+   direct) to E4 (unresolved) grading; **vector conflict resolution** —
+   when sources disagree on the POS, each candidate definition is projected
+   onto the live module vocabulary and the highest-cosine definition wins
+   (domain projection by semantic similarity, not keyword matching); the
+   demoted hypotheses contribute negative priors so evidence alone cannot
+   revive a POS that already failed a gate.
+4. **Ring 4 — the reflexive feedback loop** (`reflexive_loop.py`): G4 failed
+   -> the POS hypothesis was wrong, Ring 1 re-plans and retries; G1/G2
+   failed -> the mapping was too aggressive, downgrade to parse-level
+   growth; G3 -> abort, a locked rule is sacred; after 3 failed attempts
+   the word is a **negative sample** and future encounters skip research
+   entirely (the system knows what it cannot learn).
+
+The commit path is the v2.9 contract made atomic: `orchestrator.py` tests
+every proposal on a **ShadowStack** (a snapshot of the grown rows, the
+module kinds, the session rewrites, the operator/token models — a refused
+growth never touches the live session), runs G3 (locked rules) -> G4
+(utility: the grown rules must parse the triggering sentence) -> G1 anchor
+replay + G2 model integrity on the rebuilt stack, and commits with full
+provenance (grade, extracted definition, corroboration count, source URLs,
+gate results) into the growth ledger, the metacognitive memory and the audit
+trail `~/.nlcl/research_log.jsonl` (`:audit <word>` replays it).
+
+Two coherence rules came out of the first live runs: a verb proposal now
+carries the verb sense's own gloss (not the noun's), and a word in noun
+position (right after a determiner) is never rewritten by a learned verb row
+(`RewriteTable` guards the determiner position, so 'create a klaxon' no
+longer becomes 'create a create').  `python -m nlcl` boots the whole loop by
+default; `--sandbox` runs research and gates but blocks the commits.
+
 ## v2.0 — the agent learns from the developer and audits itself
 
 The first field run of v1.1 closed green but left three observations the

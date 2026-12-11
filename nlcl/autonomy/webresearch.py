@@ -43,6 +43,15 @@ knowledge, fetched earlier.
 
     python -m nlcl                       # then type: create a quadcopter called scout
     python -m nlcl invariance autonomy --scenario open-world   # scripted, offline
+
+v3.1: `RuleGrowth.grow` now delegates to the AUTONOMOUS RESEARCH LOOP
+(nlcl.autonomy.research) — the 4-ring engine (plan -> retrieve -> distill ->
+reflexive test) with metacognitive source routing (meta_memory.json), the
+L1-L4 source matrix below, E1-E4 evidence grading, vector-based conflict
+resolution, the shadow-stack gate test and the negative cache.  This module
+keeps the primitives the rings are built on: the source ladder, the
+proposal builders and the invariance-gate plumbing (G1/G2 refit + anchor
+replay, G3 row safety, G4 re-interpretation).
 """
 from __future__ import annotations
 
@@ -182,6 +191,7 @@ VERB_HINTS: dict[str, str] = {
     "assemble": "CREATE", "construct": "CREATE", "initiate": "CREATE",
     "establish": "CREATE", "launch": "CREATE", "deploy": "CREATE",
     "init": "CREATE", "originate": "CREATE", "bring": "CREATE",
+    "kill": "DELETE",
     "uproot": "DELETE", "extirpate": "DELETE", "eliminate": "DELETE",
     "annihilate": "DELETE", "erase": "DELETE", "remove": "DELETE",
     "destroy": "DELETE", "discard": "DELETE", "abolish": "DELETE",
@@ -224,6 +234,13 @@ def _html_text(s: str) -> str:
     """Strip tags, unescape entities and collapse whitespace."""
     s = re.sub(r"<[^>]+>", " ", s or "")
     return re.sub(r"\s+", " ", html.unescape(s)).strip()
+
+
+def _page_text(page: str) -> str:
+    """Readable text of a WHOLE page: drop script/style blocks first."""
+    page = re.sub(r"(?is)<(script|style|nav|footer|header)[^>]*>.*?</\1>", " ",
+                  page or "")
+    return _html_text(page)
 
 
 # --------------------------------------------------------------------- hit
@@ -292,6 +309,10 @@ class WebResearcher:
                                   "&list=search&srsearch={w}&format=json&srlimit=3"),
             "duckduckgo_html": "https://html.duckduckgo.com/html/?q={w}",
             "bing": "https://www.bing.com/search?q={w}",
+            "stackoverflow": ("https://api.stackexchange.com/2.3/search/advanced"
+                              "?order=desc&sort=relevance&q={w}&site=stackoverflow"
+                              "&pagesize=3&filter=!)Q2B_An3-)Om0Q3wIe4a"),
+            "github": "https://api.github.com/search/repositories?q={w}&per_page=3",
         }
         if endpoints:
             self.endpoints.update(endpoints)
@@ -535,6 +556,73 @@ class WebResearcher:
                     defs.append(t)
         return WordHit(w, "bing", [{"pos": "noun", "defs": defs, "syns": []}]) if defs else None
 
+    # -------------------------------------------------- v3.1 L3 sources
+    def _from_stackoverflow(self, w: str) -> WordHit | None:
+        """Stack Overflow API (no key): how engineers actually describe X."""
+        data = self._get(self.endpoints["stackoverflow"].format(
+            w=urllib.parse.quote_plus(w)))
+        items = data.get("items") if isinstance(data, dict) else None
+        if not items:
+            return None
+        defs, syns = [], []
+        for it in items[:3]:
+            title = _html_text(it.get("title", ""))
+            body = _page_text(it.get("body", ""))
+            text = (title + (" — " + body[:180] if body else "")).strip()
+            if len(text) > 15:
+                defs.append(text[:240])
+            syns += [t for t in it.get("tags", [])][:4]
+        return WordHit(w, "stackoverflow",
+                       [{"pos": "noun", "defs": defs, "syns": syns}]) if defs else None
+
+    def _from_github(self, w: str) -> WordHit | None:
+        """GitHub repo search: what the word names in real codebases."""
+        data = self._get(self.endpoints["github"].format(
+            w=urllib.parse.quote_plus(w)))
+        items = data.get("items") if isinstance(data, dict) else None
+        if not items:
+            return None
+        defs, syns = [], []
+        for it in items[:3]:
+            d = (it.get("description") or "").strip()
+            if d:
+                defs.append(d[:240])
+            syns += [t for t in it.get("topics", [])][:4]
+        return WordHit(w, "github",
+                       [{"pos": "noun", "defs": defs, "syns": syns}]) if defs else None
+
+    def _from_wordnet(self, w: str) -> WordHit | None:
+        """WordNet via nltk, when the local corpus is installed (optional)."""
+        try:
+            from nltk.corpus import wordnet  # type: ignore
+        except Exception:
+            return None
+        try:
+            synsets = wordnet.synsets(w)[:6]
+        except Exception:
+            return None
+        if not synsets:
+            return None
+        meanings: dict[str, dict] = {}
+        for s in synsets:
+            pos = {"n": "noun", "v": "verb", "a": "adjective",
+                   "s": "adjective", "r": "adverb"}.get(s.pos(), "noun")
+            if pos == "adverb":
+                continue
+            slot = meanings.setdefault(pos, {"pos": pos, "defs": [], "syns": []})
+            if s.definition():
+                slot["defs"].append(s.definition()[:220])
+            slot["syns"] += [l.name().lower().replace("_", " ")
+                              for l in s.lemmas()][:4]
+        return WordHit(w, "wordnet", list(meanings.values())) if meanings else None
+
+    # -------------------------------------------------- deep fetch (L4)
+    def deep_fetch(self, url: str) -> str:
+        """The L4 mandate: fetch a real page and return its readable text
+        (scripts/styles stripped) — snippets are never evidence."""
+        page = self._fetch(url)
+        return _page_text(page)[:6000] if page else ""
+
 
 # ---------------------------------------------------------------- proposal
 @dataclass
@@ -746,15 +834,22 @@ class GrowthLedger:
         except Exception:
             pass
 
-    def record(self, props: list[GrowthProposal], hits: dict[str, WordHit]) -> None:
+    def record(self, props: list[GrowthProposal], hits: dict[str, WordHit],
+              evidence: dict | None = None) -> None:
         for p in props:
-            self.data["words"][p.word] = {
+            rec = {
                 "pos": p.pos, "gloss": p.gloss[:200], "source": p.source,
                 "domain": p.domain, "kind": p.kind, "new_kind": p.new_kind,
                 "props_from": p.props_from, "verb": p.verb,
                 "rows": [list(r) for r in p.rows],
                 "examples": list(p.examples), "committed": time.strftime("%Y-%m-%d %H:%M:%S"),
             }
+            # v3.1 provenance + gate results (nlcl_growth.json entries;
+            # the boot replay only reads the legacy fields, so old ledgers
+            # stay forward-compatible)
+            if evidence and p.word in evidence:
+                rec["provenance"] = dict(evidence[p.word])
+            self.data["words"][p.word] = rec
         for w, h in hits.items():
             self.data["cache"][w] = {"meanings": h.meanings}
         self.save()
@@ -798,8 +893,12 @@ def unknown_create_kinds(session, ops) -> list[str]:
     return out
 
 
-def _unknown_content_words(session, sentence: str, modules: dict) -> list[str]:
-    """Content words of a sentence the whole rule stack has never seen."""
+def _locked_vocab(modules: dict, session=None) -> set[str]:
+    """Every word the locked stack knows (v4.0: the TBSM's `known` set).
+
+    ATOMIC words, learned lexicon rows, module kinds/keywords/aliases/titles,
+    color words, and (when a live session is given) entity names + props.
+    """
     from nlcl.interpreter import COLOR_WORDS
     from nlcl.lexicon import load as lex_load
     from nlcl.tokens import ATOMIC
@@ -812,14 +911,20 @@ def _unknown_content_words(session, sentence: str, modules: dict) -> list[str]:
         known.update(str(k).lower() for k in mod.kinds)
         known.update(str(k).lower() for k in mod.keywords)
         known.update(str(k).lower() for k in mod.aliases)
-    known.update(w.lower() for w in COLOR_WORDS)
-    st = session.state
-    for e in st.entities.values():
-        known.add(e.name.lower())
-        known.update(str(k).lower() for k in e.props)
-    for mod in modules.values():
         known.add(str(mod.name).lower())
         known.update(_tokens(str(mod.title)))
+    known.update(w.lower() for w in COLOR_WORDS)
+    if session is not None:
+        st = getattr(session, "state", None)
+        for e in (st.entities.values() if st is not None else []):
+            known.add(e.name.lower())
+            known.update(str(k).lower() for k in e.props)
+    return known
+
+
+def _unknown_content_words(session, sentence: str, modules: dict) -> list[str]:
+    """Content words of a sentence the whole rule stack has never seen."""
+    known = _locked_vocab(modules, session)
     # entity names introduced in THIS sentence ("called scout", "named hero")
     # are labels, not concepts to research
     toks = re.findall(r"[A-Za-z][A-Za-z_-]*", sentence.lower())
@@ -853,7 +958,13 @@ def _phrase_candidates(sentence: str, words: list[str]) -> dict[str, list[str]]:
 
 
 class RuleGrowth:
-    """Research unknown words on the web and grow the rules — through the gate."""
+    """Research unknown words on the web and grow the rules — through the gate.
+
+    v3.1: `grow()` delegates to the Autonomous Research Loop (the 4-ring
+    engine in nlcl.autonomy.research).  This class remains the gate plumbing
+    the rings call: _apply/_rollback (the shadow stack's write path), _refit
+    (G1/G2 model rebuild), _reinterpret (G4), _rows_safe (G3) and the ledger.
+    """
 
     COS_TOL = 0.02      # G2: max held-out cosine the rebuild may lose
     MSE_TOL = 0.02      # G2: max held-out mse the rebuild may gain
@@ -864,8 +975,10 @@ class RuleGrowth:
         self.ev = ctrl.ev
         self.out = out or (lambda *_: None)
         self.refit = refit
+        self.sandbox = bool(os.environ.get("NLCL_SANDBOX"))   # :sandbox / --sandbox
         self.stats = {"events": 0, "words": [], "refits": 0, "refusals": 0,
-                      "anchor_ok": None, "d_cos": None}
+                      "anchor_ok": None, "d_cos": None,
+                      "retries": 0, "reflexive": 0, "sandbox_blocks": 0}
         self.base_examples: list = []
         self.current_metrics: dict = {}
         if ledger_path in ("default", None):
@@ -873,6 +986,9 @@ class RuleGrowth:
         self.ledger = GrowthLedger(ledger_path)
         self.researcher = WebResearcher(offline=offline, cache=self.ledger.data["cache"],
                                         progress=self.out)
+        # the 4-ring autonomous research loop (v3.1) — built-in, not a plugin
+        from .research.orchestrator import AutonomousResearchLoop
+        self.loop = AutonomousResearchLoop(self)
 
     @property
     def modules(self) -> dict:
@@ -936,100 +1052,17 @@ class RuleGrowth:
     # ---------------------------------------------------------------- grow
     def grow(self, words: list[str], sentence: str, force: bool = False,
              phrases: dict[str, list[str]] | None = None):
-        lines: list[str] = []
-        words = words[:4]
-        phrases = phrases or {}
-        props, hits = [], {}
-        for w in words:
-            hit = self.researcher.research(w)
-            if hit is None:
-                # compound evidence: 'shuttle' alone may be unknown while
-                # 'space shuttle' is a well-defined concept
-                for phrase in phrases.get(w, [])[:2]:
-                    hit = self.researcher.research(phrase)
-                    if hit is not None:
-                        hit = replace(hit, word=w)
-                        break
-            if hit is None:
-                lines.append(f"   [research] '{w}': no source knows this word — rules unchanged")
-                self.stats["refusals"] += 1
-                continue
-            prop = propose_growth(hit, self.modules)
-            if prop is None or not self._rows_safe(prop):
-                why = "maps to no NLCL rule" if prop is None else "would rewrite a locked rule"
-                lines.append(f"   [research] '{w}': {hit.source} knows it "
-                             f"({hit.pos}: \"{hit.gloss[:58]}\") but {why} — skipped")
-                self.stats["refusals"] += 1
-                continue
-            props.append(prop)
-            hits[w] = hit
-        if not props:
-            return False, lines, [], None
-
-        # ---- G4 + commit (tentative apply, verify, keep or roll back)
-        undo = self._apply(props)
-        rewritten = self._rewrite_sentence(sentence, props)
-        ops = self._reinterpret(rewritten or sentence) if not force else ["forced"]
-        if not ops:
-            self._rollback(undo)
-            lines.append("   [research] growth refused: the learned rules still do not "
-                         "parse the sentence (G4)")
-            self.stats["refusals"] += 1
-            return False, lines, [], None
-
-        # ---- G1/G2: rebuild the models with the synthesized pairs
-        tier2, d_cos, anchor_ok, note = None, None, None, ""
-        if self.refit and any(p.examples for p in props):
-            tier2, met2 = self._refit(props)
-            if tier2 is not None:
-                d_cos = round(self.current_metrics.get("test_cosine", 1.0)
-                              - met2.get("test_cosine", 0.0), 4)
-                d_mse = round(met2.get("test_mse", 0.0)
-                              - self.current_metrics.get("test_mse", 0.0), 4)
-                if d_cos > self.COS_TOL or d_mse > self.MSE_TOL:
-                    tier2, note = None, (f"model rebuild refused (G2: Δcos={d_cos:+.4f}, "
-                                         f"Δmse={d_mse:+.4f} over tolerance) — parse-level only")
-                else:
-                    base_v = self._anchor_verdicts(self.ctrl.models, self.ctrl.token)
-                    cand_v = self._anchor_verdicts(tier2[0], tier2[1])
-                    anchor_ok = base_v == cand_v
-                    if not anchor_ok:
-                        tier2, note = None, ("model rebuild refused (G1: anchor replay verdicts "
-                                             "changed) — parse-level only")
-        if tier2 is None and anchor_ok is None and not self.refit:
-            anchor_ok = True                       # refit disabled: parse-level only
-
-        # ---- commit
-        if tier2 is not None:
-            self.ctrl.models, self.ctrl.token = tier2
-            self.current_metrics = met2
-            self.stats["refits"] += 1
-        self.ledger.record(props, hits)
-        self._refresh_session_rewrites()
-        self.stats["events"] += 1
-        self.stats["words"] += [p.word for p in props]
-        self.stats["anchor_ok"] = anchor_ok if anchor_ok is not None else True
-        self.stats["d_cos"] = d_cos
-        for p in props:
-            lines.append(f"   [research] '{p.word}': {p.source} says {p.pos} — "
-                         f"\"{p.gloss[:64]}\"")
-            lines.append(f"   [research] rules grew: {p.mapping()}")
-        if tier2 is not None:
-            lines.append(f"   [research] stack rebuilt (operator families + token model, "
-                         f"+{sum(len(p.examples) for p in props)} pairs): "
-                         f"anchor replay {'OK' if anchor_ok else 'CHANGED'}, "
-                         f"held-out cos Δ={d_cos:+.4f} (tol {self.COS_TOL}) — COMMITTED")
-        elif note:
-            lines.append(f"   [research] {note}")
-        else:
-            lines.append("   [research] parse-level commit (models untouched) — COMMITTED")
-        return True, lines, [p.word for p in props], rewritten
+        """The 4-ring autonomous research loop (plan -> retrieve -> distill ->
+        reflexive gate test), committing through G1-G4 on a shadow stack."""
+        return self.loop.run(words, sentence, force=force, phrases=phrases)
 
     # ------------------------------------------------------------ internals
     def forget(self, word: str) -> bool:
-        """Remove one learned word: ledger entry, grown rows, registered kind."""
+        """Remove one learned word: ledger entry, grown rows, registered kind,
+        and its metacognitive traces (failed hypotheses / negative cache)."""
         w = word.lower()
         rec = self.ledger.data["words"].get(w)
+        self.loop.meta.forget(w)
         if rec is None:
             return False
         from nlcl.lexicon import GROWN
@@ -1068,14 +1101,20 @@ class RuleGrowth:
 
     def _rewrite_sentence(self, sentence: str, props: list[GrowthProposal]) -> str | None:
         """Replace grown VERB words with their ATOMIC heads (for rewrite-less
-        sessions — the locked benchmark ones)."""
+        sessions — the locked benchmark ones).  A word in noun position (right
+        after a determiner) is never rewritten: the verb row would corrupt it
+        ('create a klaxon' -> 'create a create')."""
         verbs = {p.word: p.verb for p in props if p.pos == "verb" and p.verb}
         if not verbs:
             return None
+        _DETS = {"a", "an", "the", "every", "each", "this", "that",
+                 "these", "those", "another"}
+        parts = sentence.split()
         out, changed = [], False
-        for t in sentence.split():
+        for i, t in enumerate(parts):
             tl = t.lower().strip(".,;:!?")
-            if tl in verbs:
+            prev = parts[i - 1].lower().strip(".,;:!?") if i > 0 else ""
+            if tl in verbs and prev not in _DETS:
                 out.append(verbs[tl] + (t[len(tl):] if len(t) > len(tl) else ""))
                 changed = True
             else:

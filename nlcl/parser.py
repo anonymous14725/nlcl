@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass, field
 
 from .ir import Op, PROTOCOLS, SystemState, ident, norm_name, parse_value, singular, validate_behavior, validate_expr
-from .tokens import Token, Vocabulary
+from .tokens import ATOMIC, Token, Vocabulary
 
 # Non-English input (Persian, ...) is NOT parsed offline: the runtime sends it to the online LLM agent,
 # which rewrites it as English commands for this parser.
@@ -1672,6 +1672,16 @@ class RewriteTable:
 
     NAME_MARKERS = frozenset({"called", "named", "name"})
 
+    # determiners: the word after one of these is in NOUN position.  A rule
+    # growth VERB row (learned from the web: 'originate' -> 'create') maps a
+    # word onto a canonical ATOMIC action head; firing it in noun position
+    # would corrupt the sentence ('create a klaxon' -> 'create a create'),
+    # so a single-action-head rewrite is skipped right after a determiner.
+    DETERMINERS = frozenset({"a", "an", "the", "every", "each", "this", "that",
+                             "these", "those", "another"})
+    _ACTION_HEADS = frozenset(w.lower()
+                              for words in ATOMIC.values() for w in words)
+
     def __init__(self, rules=()):
         self.rules = [r for r in rules if r and r[0]]
         self.index: dict[str, list[tuple[list[str], list[str]]]] = {}
@@ -1698,6 +1708,14 @@ class RewriteTable:
                 # a word right after "called / named / name" is a user's name, never a vocabulary word
                 if cands and k > 0 and words[k - 1][1].lower() in self.NAME_MARKERS:
                     cands = None
+                # a single-action-head rewrite is a rule-growth VERB row; in
+                # noun position (right after a determiner) it would corrupt
+                # the sentence instead of teaching it a verb
+                if cands and k > 0 and words[k - 1][1].lower() in self.DETERMINERS:
+                    cands = [(frm, to) for frm, to in cands
+                             if not (len(to) == 1 and to[0].lower() in self._ACTION_HEADS)]
+                    if not cands:
+                        cands = None
                 if cands:
                     for frm, to in cands:
                         n = len(frm)

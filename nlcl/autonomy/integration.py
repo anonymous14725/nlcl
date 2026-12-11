@@ -42,6 +42,13 @@ class AutonomyGate:
         self.out = out
         self.counter = 0
         self.growth = None                    # set by attach() (open-world)
+        # v4.0 (set by attach()): hardware profile, tensor-buffer engine,
+        # parallel reasoning orchestrator, domain synthesizer
+        self.hw = None
+        self.tuning = {}
+        self.tbsm = None
+        self.pro = None
+        self.synth = None
         self.ctrl = SequentialController(evaluator, models, token_model=token_model)
         self.ctrl.start(session=session)
 
@@ -63,13 +70,25 @@ class AutonomyGate:
         from .core.token_tensor import fit_token_model
 
         say = log or out or print
+        # ---- v4.0 hardware profiling: the stack tunes itself to THIS machine
+        from .v4 import DomainSynthesizer, ParallelReasoningOrchestrator
+        from .v4 import TensorBufferEngine as _TBSM
+        from .v4.hardware import apply_profile, detect_hardware
+        import nlcl.autonomy.research.retriever as _retr_mod
+        hw = detect_hardware()
+        tuning = apply_profile(hw, _retr_mod)
+        say("== autonomy v4.0: hardware profile — device detected, stack "
+            "self-tuned:")
+        for ln in hw.status_lines():
+            say(ln)
         say("== autonomy: fitting the locked-corpus models (train split) ...")
         examples = load_corpus()
         kb = Knowledge(tempfile.mkdtemp(prefix="autonomy_kb_"), modreg.load_modules())
         ev = Evaluator(kb, cwd=None)
         cases = build_context_cases(examples, ev)
         models = fit_models(cases, "train")
-        token, _vocab, metrics = fit_token_model(cases, rank=8, epochs=60)
+        token, _vocab, metrics = fit_token_model(
+            cases, rank=tuning["token_rank"], epochs=tuning["refit_epochs"])
         say(f"   operator families fitted on {len(cases)} context cases; "
             f"token model held-out cos={metrics.get('test_cosine')}")
         gate = cls(session, ev, models, token_model=token, out=out)
@@ -78,16 +97,77 @@ class AutonomyGate:
         # seed cache; NLCL_GROWTH_FILE relocates the ledger)
         from .webresearch import RuleGrowth
         gate.growth = RuleGrowth(gate.ctrl, out=out)
+        gate.growth.refit = tuning["refit"]
         replayed = gate.growth.boot(examples, metrics)
         if replayed:
             grown_cases = build_context_cases(gate.growth.base_examples, ev)
             gate.ctrl.models = fit_models(grown_cases, "train")
             gate.ctrl.token, _v2, gate.growth.current_metrics = \
-                fit_token_model(grown_cases, rank=8, epochs=60)
+                fit_token_model(grown_cases, rank=tuning["token_rank"],
+                                 epochs=tuning["refit_epochs"])
             say(f"   growth ledger: {replayed} learned word(s) replayed — "
                 f"stack rebuilt with their pairs")
         gate.ctrl.research_hook = gate.growth.hook
+        # ---- v4.0: the TBSM (fitted on the corpus), the PRO and the DSE
+        gate.hw = hw
+        gate.tuning = tuning
+        gate.tbsm = _TBSM(window=tuning["buffer_window"],
+                          entity_slots=tuning["entity_slots"])
+        try:
+            gate.tbsm.fit([ex.text for ex in examples
+                           if getattr(ex, "valid", True)][:200])
+        except Exception:
+            pass
+        gate.pro = ParallelReasoningOrchestrator(gate.growth, gate.tbsm,
+                                                 tuning, out=out)
+        gate.synth = DomainSynthesizer(gate.growth, tuning, out=out)
+        n_synth = gate.synth.boot(gate.growth)
+        if n_synth:
+            say(f"   synthesized domains replayed: {n_synth} (re-gated on boot)")
+        if gate.pro.parallel:
+            # v4.0 LIVE: every unknown word goes through the parallel
+            # thinking branches (the PRO pre-warms the evidence cache, then
+            # commits through the same shadow-stack gates); low hardware
+            # profiles keep the v3.1 sequential hook.
+            gate.ctrl.research_hook = gate._pro_hook
+        say(f"   v4.0 LIVE: tensor-buffer engine + {gate.pro.status_lines()[0].strip()}")
         return gate
+
+    def _pro_hook(self, sentence: str, unknown_kinds: list[str]):
+        """The controller's research hook, v4.0 edition.
+
+        Same contract as `RuleGrowth.hook`: (grew, lines, words, rewritten).
+        The PRO thinks about the FIRST unknown word in parallel branches
+        (which also pre-warms the evidence cache for the commit path's rings);
+        any remaining unknown words after it fall back to the v3.1 hook.
+        """
+        words = [w for w in (unknown_kinds or []) if not self.growth._known(w)]
+        if not words:
+            words = self._first_unknown_list(sentence)
+        if not words:
+            return False, [], [], None
+        report = self.pro.think(words[0], sentence)
+        grew, lines = report.grew, list(report.lines)
+        rew = report.rewritten
+        words_out = list(report.words or [])
+        rest = [w for w in words[1:] if w != report.word]
+        if rest and not report.grew:
+            g2, gl2, w2, rw2 = self.growth.grow(rest, sentence, force=False)
+            lines += gl2
+            grew = grew or g2
+            rew = rew or rw2
+            words_out += list(w2 or [])
+        return grew, lines, words_out, rew
+
+    def _first_unknown_list(self, text: str) -> list[str]:
+        if self.growth is None:
+            return []
+        try:
+            from .webresearch import _unknown_content_words
+            return _unknown_content_words(self.growth.ctrl.session, text,
+                                          self.growth.modules)[:4]
+        except Exception:
+            return []
 
     # ------------------------------------------------------------------ api
     @property
@@ -111,7 +191,9 @@ class AutonomyGate:
         if text.startswith(":"):
             cmd = text.split()[0].lower()
             if cmd in (":pattern", ":metrics", ":history", ":growth", ":lookup",
-                       ":forget", ":research"):
+                       ":forget", ":research", ":meta", ":sandbox", ":audit",
+                       ":sources", ":hw", ":hardware", ":profile", ":buffer",
+                       ":think", ":synthesize"):
                 return self._command(cmd, text)
             return self.session.handle(line)          # native: :state :build :quit ...
         # interpret exactly like nlcl; state-changing ops go through the gate
@@ -122,17 +204,38 @@ class AutonomyGate:
         from .benchmark.corpus_adapter import _state_actions_only
         ops = _state_actions_only(cands[0].ops) if cands else []
         research = []
-        if self.growth is not None:
-            # ---- open-world growth: unknown kind words, unknown content
-            # words (verbs/adjectives/compounds), or a sentence that nothing
-            # parses, go to the web researcher first; if the rules grew, the
-            # sentence is interpreted again on the rebuilt stack
-            from .webresearch import unknown_create_kinds, _unknown_content_words
-            unknown = unknown_create_kinds(self.session, ops) if ops else []
-            content = _unknown_content_words(self.session, text, self.session.interp.modules) \
-                if ops else []
-            if not ops or unknown or content:
-                grew, glines, _words, _rew = self.growth.hook(text, unknown or content[:4])
+        if self.growth is not None and not ops:
+            # ---- v4.0: the TBSM localizes WHICH buffers went off-pattern and
+            # the PRO thinks about the unknown word in PARALLEL branches; the
+            # winning branch is committed through the same shadow-stack gates
+            # (the branch retrieval pre-warms the evidence cache, so the
+            # commit path's rings are cache-fast).  Falls back to the v3.1
+            # sequential hook on low hardware profiles or missing parts.
+            word = self._first_unknown(text)
+            if word and self.pro is not None and self.pro.parallel:
+                traj = self.pro.localize(text, set())   # oov localization
+                report = self.pro.think(word, text)
+                research = list(report.lines)
+                if traj is not None and traj.anomaly_buffers:
+                    research.insert(0, f"   [tbsm] buffer trajectory: "
+                                     f"{traj.length} window(s), anomaly in "
+                                     f"buffer {traj.anomaly_buffers[0]} "
+                                     f"({', '.join(traj.oov_words[:3])})")
+                if report.grew:
+                    try:
+                        cands = self.session.interpret(text)
+                    except Exception:
+                        cands = []
+                    ops = _state_actions_only(cands[0].ops) if cands else []
+            if not ops and not research:
+                # ---- v3.1 fallback: sequential open-world growth for a
+                # sentence NOTHING parses (the hook falls back to the unknown
+                # content words on its own); if the rules grew, the sentence
+                # is interpreted again on the rebuilt stack.  When ops DO
+                # exist the controller's own research hook below does this
+                # exactly once — the two paths must never both run or every
+                # unknown word would be researched twice.
+                grew, glines, _words, _rew = self.growth.hook(text, [])
                 research = list(glines)
                 if grew:
                     try:
@@ -143,6 +246,18 @@ class AutonomyGate:
         if not ops:
             return research + self.session.handle(line)   # meta / shell / unknown: native
         return research + self._gated(text, ops)
+
+    def _first_unknown(self, text: str) -> str:
+        """The first unknown content word of the sentence (v4.0 entry)."""
+        if self.growth is None:
+            return ""
+        try:
+            from .webresearch import _unknown_content_words
+            words = _unknown_content_words(self.growth.ctrl.session, text,
+                                           self.growth.modules)
+            return words[0] if words else ""
+        except Exception:
+            return ""
 
     # ------------------------------------------------------------- internals
     def _gated(self, text: str, ops) -> list[str]:
@@ -233,6 +348,82 @@ class AutonomyGate:
                     else "web: dictionaryapi -> wiktionary -> wikipedia -> datamuse -> search"
                 return [f"  open-world research ON ({mode})"]
             return ["  usage: :research on|off"]
+        # ---- the autonomous research loop (v3.1) commands
+        if cmd == ":meta":
+            if self.growth is None or self.growth.loop is None:
+                return ["  (the research loop is not attached)"]
+            return self.growth.loop.status_lines() or ["  (no metacognition yet)"]
+        if cmd == ":sources":
+            return self._sources_lines()
+        if cmd == ":sandbox":
+            arg = text.split()[1].lower() if len(text.split()) > 1 else ""
+            if arg == "on":
+                self.growth.sandbox = True
+                return ["  SANDBOX ON: research runs and gates are tested, but "
+                        "commits to the live state are blocked"]
+            if arg == "off":
+                self.growth.sandbox = False
+                return ["  SANDBOX OFF: gate-passing growth commits to the live "
+                        "state again"]
+            return [f"  sandbox is {'ON (commits blocked)' if self.growth.sandbox else 'OFF'}"
+                    "  — :sandbox on|off"]
+        if cmd == ":audit":
+            word = text.split()[1].lower() if len(text.split()) > 1 else None
+            return self._audit_lines(word)
+        # ---- the v4.0 parallel tensor-buffer architecture commands
+        if cmd in (":hw", ":hardware"):
+            if self.hw is None:
+                return ["  (the hardware profiler is not attached)"]
+            return ["  v4.0 hardware profile"
+                    + (" (PINNED)" if self.hw.forced else "") + ":"] \
+                + self.hw.status_lines()
+        if cmd == ":profile":
+            arg = text.split()[1].lower() if len(text.split()) > 1 else ""
+            if arg not in ("low", "mid", "high", "max"):
+                cur = self.hw.tier if self.hw else "?"
+                return [f"  current tier: {cur} — usage: :profile low|mid|high|max "
+                        "(retunes parallelism, budgets and refit for THIS session)"]
+            from .v4.hardware import apply_profile, detect_hardware
+            import nlcl.autonomy.research.retriever as retr_mod
+            hw = detect_hardware(forced=arg)
+            self.tuning = apply_profile(hw, retr_mod)
+            self.hw = hw
+            if self.pro is not None:
+                self.pro.tuning = self.tuning
+                self.pro.parallel = self.tuning.get("parallel_branches", True)
+                self.pro.max_workers = max(1, int(self.tuning.get("max_workers", 4)))
+                self.pro.max_hypotheses = max(1, int(self.tuning.get("max_hypotheses", 3)))
+            if self.growth is not None:
+                self.growth.refit = self.tuning["refit"]
+            return [f"  profile -> {arg.upper()} (applied: research workers="
+                    f"{self.tuning['max_workers']}, wall {self.tuning['wall_budget']:.0f}s, "
+                    f"token rank {self.tuning['token_rank']}, "
+                    f"refit {'on' if self.tuning['refit'] else 'parse-level only'}, "
+                    f"parallel branches "
+                    f"{'on' if self.tuning['parallel_branches'] else 'off'})"]
+        if cmd == ":buffer":
+            rest = text.partition(" ")[2].strip()
+            if not rest or self.tbsm is None:
+                return ["  usage: :buffer <sentence>   (the tensor-buffer "
+                        "trajectory: windows, OOV localization, energies)"]
+            return self._buffer_lines(rest)
+        if cmd == ":think":
+            word = text.split()[1] if len(text.split()) > 1 else ""
+            if not word or self.pro is None:
+                return ["  usage: :think <word>   (parallel reasoning: all POS "
+                        "hypotheses researched at once, best branch committed "
+                        "through the gates)"]
+            report = self.pro.think(word.lower(), "")
+            return report.lines
+        if cmd == ":synthesize":
+            name = text.split()[1] if len(text.split()) > 1 else ""
+            if not name or self.synth is None:
+                return ["  usage: :synthesize <domain>   (research the domain's "
+                        "code, parse the ASTs in parallel, gate + register a "
+                        "brand-new domain module; offline seed domains: "
+                        "robotics, audio)"]
+            result = self.synth.synthesize(name.lower())
+            return result.lines
         ov = self.ctrl.live_overview()
         ip = "-" if ov["ipres_attempted"] is None else ov["ipres_attempted"]
         det = "-" if ov["det_mean"] is None else ov["det_mean"]
@@ -242,6 +433,84 @@ class AutonomyGate:
                 f"  mean attempted IntentPres={ip}  mean detector={det}",
                 f"  world: {ov['entities']} entities   pattern |S|={ov['k']}/{ov['k_max']}"
                 f"   Level-2 discoveries={ov['discoveries']}"]
+
+    def _sources_lines(self) -> list[str]:
+        """The live L1-L4 source matrix, ordered by learned reliability."""
+        if self.growth is None or self.growth.loop is None:
+            return ["  (the research loop is not attached)"]
+        from nlcl.autonomy.research.retriever import SOURCE_TIERS
+        from nlcl.autonomy.research.metacognition import PRIOR_RELIABILITY
+        out = ["  source matrix (L1 answers first; within a tier the metacognitive "
+                "memory orders by learned reliability)"]
+        for tier, names in SOURCE_TIERS.items():
+            bucket = "general"
+            meta = self.growth.loop.meta
+            ordered = meta.order_sources(bucket, names)
+            rows = [f"{n}={meta.reliability(bucket, n):.2f}" for n in ordered]
+            out.append(f"   {tier}: " + "  ".join(rows))
+        prior = ", ".join(f"{s}={v:.2f}" for s, v in
+                           sorted(PRIOR_RELIABILITY.items(), key=lambda kv: -kv[1])[:8])
+        out.append(f"  tier priors: {prior}")
+        return out
+
+    def _buffer_lines(self, sentence: str) -> list[str]:
+        """The TBSM read of a sentence: the tensor-buffer trajectory."""
+        known = set()
+        try:                      # the locked vocabulary the TBSM tests against
+            from .webresearch import _locked_vocab
+            known = _locked_vocab(self.growth.modules, self.growth.ctrl.session)
+        except Exception:
+            pass
+        # labels introduced by this very sentence ("called scout") are names,
+        # not concepts to research — the TBSM must not flag them as OOV
+        import re as _re
+        toks = _re.findall(r"[A-Za-z][A-Za-z_-]*", sentence.lower())
+        for i, t in enumerate(toks[:-1]):
+            if t in ("called", "named"):
+                known.add(toks[i + 1])
+        traj = self.tbsm.analyze(sentence, known)
+        out = [f"  tensor-buffer trajectory ({len(traj.buffers)} window(s) of "
+                f"{self.tbsm.window} tokens, stride {self.tbsm.stride}):"]
+        for b in traj.buffers:
+            mark = " <-- ANOMALOUS" if b.anomalous else ""
+            toks = " ".join(b.tokens)
+            out.append(f"   [{b.index}] {toks:<34} energy={b.energy:.2f}"
+                       + (f"  oov={b.oov}" if b.oov else "") + mark)
+        if traj.transition_energy:
+            out.append(f"  transition energies: {traj.transition_energy}")
+        if traj.oov_words:
+            out.append(f"  localized unknown words: {', '.join(traj.oov_words)}"
+                       "  -> the PRO thinks about these in parallel branches")
+        else:
+            out.append("  no unknown words localized: every window is in-grammar")
+        return out
+
+    def _audit_lines(self, word: str | None) -> list[str]:
+        """The audit trail of the research loop (research_log.jsonl)."""
+        if self.growth is None or self.growth.loop is None:
+            return ["  (the research loop is not attached)"]
+        entries = self.growth.loop.audit.entries(word, limit=6 if not word else 6)
+        if not entries:
+            return ["  no research events logged yet" +
+                    (f" for '{word}'" if word else "") +
+                    "  — type a sentence with an unknown word, or :lookup <word>"]
+        out = [f"  research log (last {len(entries)} event(s))"
+                + (f" for '{word}'" if word else "") + ":"]
+        for e in reversed(entries):
+            bits = [f"attempt {e.get('attempt', '-')}" if "attempt" in e else ""]
+            if "grade" in e:
+                bits.append(str(e["grade"]))
+            if "chosen_pos" in e:
+                bits.append(f"pos={e['chosen_pos']}")
+            if "outcome" in e:
+                bits.append(f"-> {e['outcome']}")
+            if "gates" in e and isinstance(e["gates"], dict) and e["gates"]:
+                bits.append("g[" + " ".join(f"{k[:2]}:{v}" for k, v in
+                                              list(e["gates"].items())[:4]) + "]")
+            src = ", ".join(e.get("sources", [])[:3]) or "-"
+            out.append(f"   {e.get('ts', '?')}  {e.get('word', '?'):<12} "
+                        f"({' '.join(b for b in bits if b)}) [{src}]")
+        return out
 
     def _names(self, ids) -> list[str]:
         st = self.session.state

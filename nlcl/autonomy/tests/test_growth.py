@@ -24,6 +24,8 @@ from pathlib import Path
 _TMP = tempfile.mkdtemp(prefix="growth_test_")
 os.environ["NLCL_GROWTH_OFFLINE"] = "1"
 os.environ["NLCL_GROWTH_FILE"] = str(Path(_TMP) / "ledger.json")
+os.environ["NLCL_META_FILE"] = str(Path(_TMP) / "meta_memory.json")
+os.environ["NLCL_RESEARCH_FILE"] = str(Path(_TMP) / "research_log.jsonl")
 
 
 def _stack():
@@ -270,7 +272,14 @@ class TestGateGrowth(_GlobalGrowthState):
         # shared with the other test classes in this process)
         cls._ledger = Path(tempfile.mkdtemp(prefix="growth_gate2_")) / "ledger.json"
         cls._env_before = os.environ.get("NLCL_GROWTH_FILE")
+        cls._meta_before = os.environ.get("NLCL_META_FILE")
+        cls._audit_before = os.environ.get("NLCL_RESEARCH_FILE")
         os.environ["NLCL_GROWTH_FILE"] = str(cls._ledger)
+        # isolate the ARL's metacognitive memory + audit log from whatever
+        # the other test files left in the (module-shared) environment
+        cls._meta = Path(tempfile.mkdtemp(prefix="gate_meta_"))
+        os.environ["NLCL_META_FILE"] = str(cls._meta / "meta.json")
+        os.environ["NLCL_RESEARCH_FILE"] = str(cls._meta / "research.jsonl")
         cls.s = Session("gate_growth", backend="off")
         cls.s.auto_yes = True
         cls.gate = AutonomyGate.attach(cls.s, out=lambda _ln: None)
@@ -281,6 +290,14 @@ class TestGateGrowth(_GlobalGrowthState):
             os.environ.pop("NLCL_GROWTH_FILE", None)
         else:
             os.environ["NLCL_GROWTH_FILE"] = cls._env_before
+        if cls._meta_before is None:
+            os.environ.pop("NLCL_META_FILE", None)
+        else:
+            os.environ["NLCL_META_FILE"] = cls._meta_before
+        if cls._audit_before is None:
+            os.environ.pop("NLCL_RESEARCH_FILE", None)
+        else:
+            os.environ["NLCL_RESEARCH_FILE"] = cls._audit_before
 
     def test_gate_researches_creates_and_still_guards(self):
         out = self.gate.handle("create a quadcopter called scout")

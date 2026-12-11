@@ -33,6 +33,10 @@ HELP = """commands:
   :lookup <word>        research a word NOW and grow the rules through the gate
   :forget <word>        remove a learned word again
   :research on|off      toggle open-world research (default: on)
+  :meta                 the metacognitive memory (source reliability, failures)
+  :sources              the L1-L4 source matrix with learned reliability
+  :sandbox on|off       block live commits: research runs, gates pass, nothing lands
+  :audit <word>         the research audit trail (queries, grades, gate verdicts)
   :reset                wipe the world and the pattern (fresh start)
   :seed <scenario>      reset, then inherit that scenario's world
                         (adversarial-world: a python service pre-exists)
@@ -40,8 +44,9 @@ HELP = """commands:
 
 anything else is an NLCL sentence, e.g.:
   create a game player called hero with health 100
-  create a quadcopter called scout   (UNKNOWN word -> web research -> rules grow
-                                       through the gate -> the sentence works)
+  create a quadcopter called scout   (UNKNOWN word -> the 4-ring research loop:
+                                       plan -> retrieve -> distill -> gates;
+                                       on failure it re-plans and retries)
   set speed of hero to 20
   create 3 game enemies with health 30
   connect hero to store                    (member <-> non-member: refused)
@@ -230,8 +235,71 @@ class AutonomyREPL:
                 mode = ("offline seed cache" if self.growth.researcher.offline
                         else "web: dictionaryapi.dev -> wiktionary -> wikipedia")
                 self.out(f"   open-world research ON ({mode})")
+        elif cmd == ":meta":
+            for ln in (self.growth.loop.status_lines()
+                       if self.growth and self.growth.loop else
+                       ["   (the research loop is not attached)"]):
+                self.out(ln)
+        elif cmd == ":sources":
+            for ln in self._sources_lines():
+                self.out(ln)
+        elif cmd == ":sandbox":
+            if arg == "on":
+                self.growth.sandbox = True
+                self.out("   SANDBOX ON: research runs, gates are tested, but commits "
+                         "to the live state are blocked")
+            elif arg == "off":
+                self.growth.sandbox = False
+                self.out("   SANDBOX OFF: gate-passing growth commits again")
+            else:
+                state = "ON (commits blocked)" if self.growth.sandbox else "OFF"
+                self.out(f"   sandbox is {state}  — :sandbox on|off")
+        elif cmd == ":audit":
+            for ln in self._audit_lines(arg):
+                self.out(ln)
         else:
             self.out(f"   unknown command {cmd} — try :help")
+
+    def _sources_lines(self) -> list[str]:
+        from .research.retriever import SOURCE_TIERS
+        from .research.metacognition import PRIOR_RELIABILITY
+        out = ["   source matrix (L1 first; within a tier the metacognitive memory orders)"]
+        meta = self.growth.loop.meta
+        for tier, names in SOURCE_TIERS.items():
+            ordered = meta.order_sources("general", names)
+            out.append(f"     {tier}: " + "  ".join(
+                f"{n}={meta.reliability('general', n):.2f}" for n in ordered))
+        out.append("   tier priors: " + ", ".join(
+            f"{s}={v:.2f}" for s, v in
+            sorted(PRIOR_RELIABILITY.items(), key=lambda kv: -kv[1])[:8]))
+        return out
+
+    def _audit_lines(self, word) -> list[str]:
+        entries = self.growth.loop.audit.entries(
+            word.lower() if word else None, limit=6)
+        if not entries:
+            return ["   no research events logged yet" +
+                    (f" for '{word}'" if word else "") +
+                    "  — type a sentence with an unknown word, or :lookup <word>"]
+        out = [f"   research log (last {len(entries)})" +
+               (f" for '{word}'" if word else "") + ":"]
+        for e in reversed(entries):
+            bits = []
+            if "attempt" in e:
+                bits.append(f"attempt {e['attempt']}")
+            if "grade" in e:
+                bits.append(str(e["grade"]))
+            if "chosen_pos" in e:
+                bits.append(f"pos={e['chosen_pos']}")
+            if "outcome" in e:
+                bits.append(f"-> {e['outcome']}")
+            if isinstance(e.get("gates"), dict) and e["gates"]:
+                bits.append("g[" + " ".join(f"{k[0]}:{v}" for k, v in
+                                              list(e["gates"].items())[:4]) + "]")
+            src = ", ".join(e.get("sources", [])[:3]) or "-"
+            out.append(f"     {e.get('ts', '?')}  {e.get('word', '?'):<12} "
+                       f"({' '.join(bits)}) [{src}]")
+        return out
 
     def _metrics_lines(self) -> list[str]:
         ov = self.ctrl.live_overview()

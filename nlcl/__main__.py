@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -95,14 +96,29 @@ def main(argv=None) -> int:
                     help="run every state-changing op through the three-level invariance gate "
                          "(Level-2 discovery, Level-1 gate + cosine rule, Level-3 repair with its "
                          "intent cost; ':pattern'/':metrics' inside show the live pattern). "
-                         "UNKNOWN words are researched on the open web and the rules grow "
-                         "through the same gate ('create a quadcopter called scout'; "
-                         "':growth' lists what was learned). This is the DEFAULT for the "
-                         "interactive session; scripts opt in with this flag.")
+                         "UNKNOWN words run the 4-ring AUTONOMOUS RESEARCH LOOP: plan -> "
+                         "retrieve (L1-L4 web matrix) -> distill (E1-E4 evidence) -> "
+                         "gate test on a shadow stack, retrying reflexively "
+                         "('create a quadcopter called scout'; ':growth' lists what was "
+                         "learned, ':meta' the learned source reliability). This is the "
+                         "DEFAULT for the interactive session; scripts opt in with this flag.")
     ap.add_argument("--no-autonomy", dest="autonomy", action="store_false",
                     help="run the plain session without the three-level gate "
                          "(also the default for scripts and -c commands)")
+    ap.add_argument("--sandbox", action="store_true",
+                    help="autonomy sandbox: the research loop runs (web queries, evidence, "
+                         "gate tests are logged) but commits to the live state are blocked "
+                         "(same as ':sandbox on' inside the session)")
+    ap.add_argument("--profile", choices=["low", "mid", "high", "max"], default=None,
+                    help="v4.0 hardware profile override: auto-detect (default) or pin "
+                         "low|mid|high|max — the stack self-tunes its parallelism, "
+                         "research budget and refit depth to the machine (same as "
+                         "NLCL_PROFILE=...; ':profile' inside the session)")
     a = ap.parse_args(args)
+    if a.sandbox:
+        os.environ["NLCL_SANDBOX"] = "1"
+    if a.profile:
+        os.environ["NLCL_PROFILE"] = a.profile
 
     s = Session(a.project, backend=a.backend, mode=a.mode, outdir=a.out, vocab_path=a.vocab,
                 trace=a.trace, auto_yes=a.yes or not a.confirm)
@@ -126,10 +142,17 @@ def main(argv=None) -> int:
         from nlcl.autonomy.integration import AutonomyGate
         gate = AutonomyGate.attach(s, out=print)
         print("== autonomy LIVE: the three-level gate is ACTIVE (every state op is "
-              "discovered, gated and repairable; unknown words are researched on "
-              "the open web and grown through the same gate)")
+              "discovered, gated and repairable; unknown words run the v4.0 "
+              "parallel research loop and grow through the same gate)")
+        if a.sandbox:
+            print("== SANDBOX: research runs and gates are tested, but nothing is "
+                  "committed to the live state")
         print("   inspect: :pattern  :metrics  :history  :growth  :lookup <word>  "
               ":research on|off  :forget <word>")
+        print("   ARL:    :meta  :sources  :sandbox on|off  :audit <word>")
+        print("   v4.0:   :hw (device profile)  :profile low|mid|high|max  "
+              ":buffer <sentence> (tensor buffers)  :think <word> "
+              "(parallel branches)  :synthesize <domain> (new domains)")
 
     if lines:
         for ln in lines:
