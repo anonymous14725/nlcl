@@ -152,7 +152,8 @@ class HardwareProfile:
         out.append(f"   self-tuning: research workers={t['max_workers']}, "
                     f"deep-fetch pages={t['deep_fetch_pages']}, "
                     f"token rank={t['token_rank']}, refit epochs={t['refit_epochs']}, "
-                    f"buffer window={t['buffer_window']}")
+                    f"buffer window={t['buffer_window']}, "
+                    f"data-pipe candidates={t['datapipe_candidates']}")
         out.append(f"   budget: {t['wall_budget']:.0f}s research wall, "
                     f"max hypotheses/word={t['max_hypotheses']}, "
                     f"refit {'ON' if t['refit'] else 'parse-level only'}")
@@ -180,19 +181,23 @@ def profile_tuning(tier: str, cpu_cores: int = 0,
         "low": dict(max_workers=2, deep_fetch_pages=1, token_rank=4,
                     refit_epochs=25, buffer_window=3, entity_slots=2,
                     wall_budget=6.0, max_hypotheses=2, refit=False,
-                    parallel_branches=False),
+                    parallel_branches=False,
+                    datapipe_candidates=60, cv_folds=3, cv_seeds=2),
         "mid": dict(max_workers=4, deep_fetch_pages=2, token_rank=8,
                     refit_epochs=60, buffer_window=4, entity_slots=4,
                     wall_budget=12.0, max_hypotheses=3, refit=True,
-                    parallel_branches=True),
+                    parallel_branches=True,
+                    datapipe_candidates=160, cv_folds=5, cv_seeds=3),
         "high": dict(max_workers=8, deep_fetch_pages=3, token_rank=12,
                      refit_epochs=80, buffer_window=4, entity_slots=4,
                      wall_budget=20.0, max_hypotheses=3, refit=True,
-                     parallel_branches=True),
+                     parallel_branches=True,
+                     datapipe_candidates=320, cv_folds=5, cv_seeds=3),
         "max": dict(max_workers=12, deep_fetch_pages=4, token_rank=16,
                     refit_epochs=100, buffer_window=5, entity_slots=6,
                     wall_budget=30.0, max_hypotheses=3, refit=True,
-                    parallel_branches=True),
+                    parallel_branches=True,
+                    datapipe_candidates=480, cv_folds=5, cv_seeds=3),
     }
     out = dict(tiers[tier if tier in tiers else "mid"])
     # within a tier, more cores can still lift the worker pool (bounded)

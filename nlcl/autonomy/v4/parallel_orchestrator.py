@@ -33,19 +33,32 @@ class ParallelReasoningOrchestrator:
     """Runs the ARL rings as parallel thinking branches (v4.0)."""
 
     def __init__(self, growth, tbsm=None, tuning: dict | None = None,
-                 out=None):
+                 out=None, bus=None):
         """
         `growth`  the live RuleGrowth (v3.1 plumbing: rings, gates, ledger)
         `tbsm`    the fitted TensorBufferEngine (anomaly localization)
         `tuning`  the hardware profile's tuning dict (max_workers, ...)
+        `bus`     optional ThinkEventBus (v4.1): when given, every step of
+                   the parallel thinking is published as a structured event
+                   (terminal live view and the browser page subscribe to it)
         """
         self.growth = growth
         self.tbsm = tbsm
         self.tuning = tuning or {}
         self.out = out or (lambda *_: None)
+        self.bus = bus
         self.parallel = self.tuning.get("parallel_branches", True)
         self.max_workers = max(1, int(self.tuning.get("max_workers", 4)))
         self.max_hypotheses = max(1, int(self.tuning.get("max_hypotheses", 3)))
+
+    def _emit(self, kind: str, word: str, **payload) -> None:
+        """Publish one observable step (a viewer must never break thinking)."""
+        if self.bus is None:
+            return
+        try:
+            self.bus.emit(kind, word, **payload)
+        except Exception:
+            pass
 
     # ---------------------------------------------------------------- api
     def localize(self, sentence: str, known: set[str]):
@@ -83,7 +96,10 @@ class ParallelReasoningOrchestrator:
         if not hyps:
             report.lines.append(f"   [think] '{w}': no hypothesis could be "
                                 "generated")
+            self._emit("think_start", w, hypotheses=[], mode="aborted")
             return report
+        self._emit("think_start", w, hypotheses=[h.pos for h in hyps],
+                   mode="parallel" if self.parallel else "sequential")
         seq_est = sum(max(1, h.budget) for h in hyps) or 1
         # ---- the parallel branches (or the sequential fallback on low HW)
         if self.parallel and len(hyps) > 1:
@@ -99,6 +115,13 @@ class ParallelReasoningOrchestrator:
         winner = ranked[0] if ranked else None
         for br in branches:
             br.selected = br is winner
+            if not br.selected:
+                self._emit("prune", w, hypothesis=br.hypothesis,
+                           confidence=br.confidence,
+                           reason=br.pruned_because or "lost the ranking")
+        if winner is not None:
+            self._emit("select", w, hypothesis=winner.hypothesis,
+                       confidence=winner.confidence)
         wall = time.time() - t0
         report.branches = branches
         report.parallel_speedup = round(seq_est / max(wall, 1e-6), 2) \
@@ -115,13 +138,18 @@ class ParallelReasoningOrchestrator:
                 report.committed = grew
                 report.rewritten = _rw
                 lines += glines
+                self._emit("gate", w, committed=grew, words=list(words or []))
             except Exception as e:
                 lines.append(f"   [think] gate path failed internally "
                              f"({type(e).__name__}) — nothing committed")
+                self._emit("gate", w, committed=False,
+                           note=f"internal {type(e).__name__}")
         else:
             report.selected = ""
             lines.append(f"   [think] '{w}': every branch was pruned "
                          "(no branch distilled a usable proposal)")
+            self._emit("gate", w, committed=False,
+                       note="every branch was pruned")
         # ---- the narrative
         names = " | ".join(
             f"{b.hypothesis}: {b.grade or '-'} conf={b.confidence:.2f}"
@@ -136,6 +164,8 @@ class ParallelReasoningOrchestrator:
                          f"(sequential estimate {seq_est} API-budget units, "
                          f"speedup ~{report.parallel_speedup}x)")
         report.lines = lines
+        self._emit("done", w, wall=round(wall, 2), branches=len(branches),
+                   kept=len(ranked), speedup=round(report.parallel_speedup, 2))
         return report
 
     # ------------------------------------------------------------ branches
@@ -146,6 +176,8 @@ class ParallelReasoningOrchestrator:
         t0 = time.time()
         g = self.growth
         br = BranchTrace(hypothesis=hyp.pos, queries=list(hyp.queries or []))
+        self._emit("spawn", word, hypothesis=hyp.pos,
+                   queries=list(hyp.queries or [])[:3])
         try:
             from ..research.planner import infer_bucket
             bucket = infer_bucket(word, sentence, g.modules)
@@ -202,6 +234,10 @@ class ParallelReasoningOrchestrator:
         else:
             br.pruned_because = "no source answered this hypothesis"
         br.seconds = round(time.time() - t0, 3)
+        self._emit("evidence", word, hypothesis=br.hypothesis,
+                   sources=list(br.sources), grade=br.grade,
+                   confidence=br.confidence, seconds=br.seconds,
+                   note=br.pruned_because or "")
         return br
 
     @staticmethod

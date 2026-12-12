@@ -142,17 +142,22 @@ def main(argv=None) -> int:
         from nlcl.autonomy.integration import AutonomyGate
         gate = AutonomyGate.attach(s, out=print)
         print("== autonomy LIVE: the three-level gate is ACTIVE (every state op is "
-              "discovered, gated and repairable; unknown words run the v4.0 "
+              "discovered, gated and repairable; unknown words run the v4.1 "
               "parallel research loop and grow through the same gate)")
         if a.sandbox:
             print("== SANDBOX: research runs and gates are tested, but nothing is "
                   "committed to the live state")
         print("   inspect: :pattern  :metrics  :history  :growth  :lookup <word>  "
-              ":research on|off  :forget <word>")
+              " :research on|off  :forget <word>")
         print("   ARL:    :meta  :sources  :sandbox on|off  :audit <word>")
-        print("   v4.0:   :hw (device profile)  :profile low|mid|high|max  "
+        print("   v4.1:   :hw (device profile)  :profile low|mid|high|max  "
               ":buffer <sentence> (tensor buffers)  :think <word> "
-              "(parallel branches)  :synthesize <domain> (new domains)")
+              "(parallel branches)  :synthesize <domain> [...] (new domains, "
+              "several at once)")
+        print("   v4.1:   :data run (synthetic data pipeline: compose -> "
+              "measure -> screen -> CV-select -> refit)  :thinklive <word> "
+              "(live thinking in this terminal)  :thinkweb [port] (live "
+              "thinking in your browser, offline SSE)")
 
     if lines:
         for ln in lines:

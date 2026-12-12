@@ -49,6 +49,11 @@ class AutonomyGate:
         self.tbsm = None
         self.pro = None
         self.synth = None
+        # v4.1 (set by attach()): live-thinking bus + web viewer, data pipeline
+        self.bus = None
+        self.viewer = None
+        self.pipe = None
+        self.pipe_boot = {}
         self.ctrl = SequentialController(evaluator, models, token_model=token_model)
         self.ctrl.start(session=session)
 
@@ -118,19 +123,34 @@ class AutonomyGate:
                            if getattr(ex, "valid", True)][:200])
         except Exception:
             pass
+        # ---- v4.1: the live-thinking bus (terminal + web subscribe to it)
+        from .v4 import ThinkEventBus
+        gate.bus = ThinkEventBus()
         gate.pro = ParallelReasoningOrchestrator(gate.growth, gate.tbsm,
-                                                 tuning, out=out)
+                                                 tuning, out=out, bus=gate.bus)
         gate.synth = DomainSynthesizer(gate.growth, tuning, out=out)
         n_synth = gate.synth.boot(gate.growth)
         if n_synth:
             say(f"   synthesized domains replayed: {n_synth} (re-gated on boot)")
+        # ---- v4.1: the synthetic data pipeline (locked corpus -> measured
+        # pairs -> quality gates -> CV-selected refit; the test split stays
+        # untouched until :data run asks for the final scoring)
+        from .v4 import DataPipeline
+        gate.pipe = DataPipeline(cases, ev, tuning, out=say)
+        gate.pipe_boot = dict(gate.growth.current_metrics or metrics)
         if gate.pro.parallel:
             # v4.0 LIVE: every unknown word goes through the parallel
             # thinking branches (the PRO pre-warms the evidence cache, then
             # commits through the same shadow-stack gates); low hardware
             # profiles keep the v3.1 sequential hook.
             gate.ctrl.research_hook = gate._pro_hook
-        say(f"   v4.0 LIVE: tensor-buffer engine + {gate.pro.status_lines()[0].strip()}")
+        say(f"   v4.1 LIVE: tensor-buffer engine + "
+            f"{gate.pro.status_lines()[0].strip()}")
+        say("   v4.1 LIVE: live thinking on the ThinkEventBus — "
+            ":thinklive <word> streams it here, :thinkweb serves it to "
+            "your browser")
+        say("   v4.1 LIVE: synthetic data pipeline attached — :data run "
+            "composes, measures, screens and CV-selects before any refit")
         return gate
 
     def _pro_hook(self, sentence: str, unknown_kinds: list[str]):
@@ -193,7 +213,8 @@ class AutonomyGate:
             if cmd in (":pattern", ":metrics", ":history", ":growth", ":lookup",
                        ":forget", ":research", ":meta", ":sandbox", ":audit",
                        ":sources", ":hw", ":hardware", ":profile", ":buffer",
-                       ":think", ":synthesize"):
+                       ":think", ":thinklive", ":thinkweb", ":synthesize",
+                       ":data"):
                 return self._command(cmd, text)
             return self.session.handle(line)          # native: :state :build :quit ...
         # interpret exactly like nlcl; state-changing ops go through the gate
@@ -412,18 +433,115 @@ class AutonomyGate:
             if not word or self.pro is None:
                 return ["  usage: :think <word>   (parallel reasoning: all POS "
                         "hypotheses researched at once, best branch committed "
-                        "through the gates)"]
+                        "through the gates) — :thinklive <word> streams the "
+                        "steps here, :thinkweb shows them in your browser"]
+            if self.bus is not None:
+                self.bus.clear()               # the web page replays THIS run
             report = self.pro.think(word.lower(), "")
             return report.lines
+        if cmd == ":thinklive":
+            word = text.split()[1] if len(text.split()) > 1 else ""
+            if not word or self.pro is None or self.bus is None:
+                return ["  usage: :thinklive <word>   (the parallel branches "
+                        "spawn, land evidence, prune and commit — streamed "
+                        "to this terminal LIVE while they happen)"]
+            from .v4.live_think import LiveThinkPrinter
+            self.bus.clear()
+            printer = LiveThinkPrinter(self.out or print)
+            off = self.bus.subscribe(printer)
+            try:
+                report = self.pro.think(word.lower(), "")
+            finally:
+                off()
+            return ["  [think-live] streaming the parallel pass as it "
+                    "happens (same events the :thinkweb page receives):"] \
+                + report.lines
+        if cmd == ":thinkweb":
+            from .v4.live_think import ThinkWebViewer
+            arg = text.split()[1].lower() if len(text.split()) > 1 else ""
+            if arg == "off":
+                if self.viewer is not None and self.viewer.stop():
+                    self.viewer = None
+                    return ["  [thinkweb] viewer stopped (the session keeps "
+                            "running; events are still recorded on the bus)"]
+                return ["  [thinkweb] the viewer is not running"]
+            if self.viewer is not None and self.viewer.running:
+                return [f"  [thinkweb] LIVE at {self.viewer.url()} — open it "
+                        "in a browser, then run :think <word> or :thinklive "
+                        "<word> here; the branches will appear live "
+                        "(stop: :thinkweb off)"]
+            port = int(arg) if arg.isdigit() else 8765
+            viewer = ThinkWebViewer(self.bus, port=port,
+                                    out=self.out or print)
+            if viewer.start():
+                self.viewer = viewer
+                return [f"  [thinkweb] LIVE at {viewer.url()} — open it in a "
+                        "browser on this machine, then run :think <word> or "
+                        ":thinklive <word> here and watch the parallel "
+                        "branches arrive in real time",
+                        "  [thinkweb] the page works offline (stdlib SSE); "
+                        "stop it with :thinkweb off"]
+            return ["  [thinkweb] could not start — try :thinkweb <port> "
+                    "with another port"]
+        if cmd == ":data":
+            arg = text.split()[1].lower() if len(text.split()) > 1 else ""
+            if self.pipe is None:
+                return ["  [data] the data pipeline is not attached"]
+            if arg == "run":
+                rep = self.pipe.refit(
+                    rank=self.tuning.get("token_rank", 8),
+                    epochs=self.tuning.get("refit_epochs", 60),
+                    baseline=self.pipe_boot)
+                out = list(rep.lines)
+                model = getattr(self.pipe, "_model", None)
+                if model is not None:
+                    # the CV-gated fit (augmented when a recipe validated,
+                    # the CV-selected control fit otherwise — seed selection
+                    # alone is a real reliability upgrade, and it never
+                    # consulted the test split)
+                    self.ctrl.token = model
+                    if self.growth is not None:
+                        self.growth.current_metrics = dict(rep.augmented)
+                    if not rep.recipe.startswith("none"):
+                        out.append("  [data] the live token model now runs the "
+                                   "CV-selected AUGMENTED fit (the detector "
+                                   "inside the gate scores with it from this "
+                                   "line on)")
+                    else:
+                        out.append("  [data] the live token model now runs the "
+                                   "CV-selected CONTROL fit — seed selection "
+                                   "only, zero synthetic pairs used (boot "
+                                   f"{(rep.boot or {}).get('test_cosine', '?')} "
+                                   f"-> {rep.augmented.get('test_cosine', '?')}"
+                                   " held-out cosine)")
+                return out
+            if self.pipe.report is not None:
+                return self.pipe.status_lines()
+            return ["  [data] the synthetic data pipeline: the locked corpus "
+                    "becomes a factory of MEASURED, quality-screened pairs",
+                    "  [data] :data run  (compose -> measure -> screen -> "
+                    "CV-select recipe -> refit -> honest before/after)",
+                    "  [data] hardware budget: "
+                    f"{self.pipe.max_candidates} candidates for this profile, "
+                    f"{self.tuning.get('cv_folds', 5)}-fold CV, "
+                    f"{self.tuning.get('cv_seeds', 3)} seeds"]
         if cmd == ":synthesize":
-            name = text.split()[1] if len(text.split()) > 1 else ""
-            if not name or self.synth is None:
-                return ["  usage: :synthesize <domain>   (research the domain's "
-                        "code, parse the ASTs in parallel, gate + register a "
-                        "brand-new domain module; offline seed domains: "
-                        "robotics, audio)"]
-            result = self.synth.synthesize(name.lower())
-            return result.lines
+            names = [n.lower() for n in text.split()[1:]]
+            if not names or self.synth is None:
+                return ["  usage: :synthesize <domain> [more domains ...]  "
+                        "(research each domain's code, parse the ASTs in "
+                        "parallel, gate + register brand-new domain modules; "
+                        "several domains run CONCURRENTLY; offline seed "
+                        "domains: robotics, audio, blockchain, "
+                        "bioinformatics)"]
+            if len(names) == 1:
+                result = self.synth.synthesize(names[0])
+                return result.lines
+            results = self.synth.synthesize_many(names)
+            out = ["  [synth] parallel batch: " + ", ".join(names)]
+            for r in results:
+                out += r.lines
+            return out
         ov = self.ctrl.live_overview()
         ip = "-" if ov["ipres_attempted"] is None else ov["ipres_attempted"]
         det = "-" if ov["det_mean"] is None else ov["det_mean"]

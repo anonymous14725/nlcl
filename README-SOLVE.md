@@ -1,9 +1,21 @@
 # SOLVE — a math & logic layer for NLCL (architectural diff)
 
-This tree is the upstream NLCL prototype with one new capability: the
-**SOLVE action**. Natural-language *questions* (not commands) are now part of
-the language, answered by two deterministic engines that were already in the
-project or sit beside it:
+**Natural-language *questions* join the language.** This tree is the upstream
+NLCL prototype with one new capability: the **SOLVE action**. Questions (not
+commands) are answered by two deterministic engines that were already in the
+project or sit beside it — no new dependencies, no neural network, same MIT
+licence.
+
+```text
+? what is the sum of the first 10 squares
+  -> +/(⍳10)*2      -> 385
+
+? if x plus 3 equals 10, what is x
+  -> X = 7            (embedded Prolog: unification + backtracking)
+
+? the average age of ali sara and nima
+  -> Prolog retrieves the facts, APL computes   -> 41.3333
+```
 
 | Route | Engine | Example |
 |---|---|---|

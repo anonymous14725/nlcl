@@ -97,3 +97,51 @@ class SynthResult:
     registered: bool = False
     gate_note: str = ""
     lines: list[str] = field(default_factory=list)
+
+
+# --------------------------------------------------- v4.1 data pipeline (R-D)
+@dataclass
+class SyntheticPair:
+    """One quality-screened synthetic training pair.
+
+    The SENTENCE is composed by a transform of a train-split sentence; the
+    TARGET is never invented — it is measured by dry-running the sentence
+    through the interpreter on the origin context state, exactly the way the
+    locked corpus's own pairs are measured.
+    """
+    sentence: str
+    y: np.ndarray                     # the measured target profile
+    transform: str                    # rename | value | paraphrase | prop | graft
+    origin: str                        # the train sentence it derives from
+    case: str                         # the context case it was measured on
+
+
+@dataclass
+class PipelineReport:
+    """Outcome of one DataPipeline run (the v4.1 data pipeline)."""
+    candidates: int = 0               # transform products attempted
+    kept: int = 0                     # pairs that passed every quality gate
+    dropped_invalid: int = 0          # did not parse to state-changing ops
+    dropped_empty: int = 0            # parsed, but produced a zero target
+    dropped_duplicate: int = 0        # token signature already in train/synth
+    dropped_cap: int = 0              # over the per-template diversity cap
+    transforms: dict = field(default_factory=dict)   # transform -> kept count
+    pairs: list[SyntheticPair] = field(default_factory=list)
+    recipe: str = ""                    # the val-selected composition recipe
+    recipe_table: list = field(default_factory=list)  # (recipe, n, val cosine)
+    baseline: dict = field(default_factory=dict)      # control: no synth, same protocol
+    augmented: dict = field(default_factory=dict)    # train-fit + synthetic
+    boot: dict = field(default_factory=dict)          # the live boot model (info)
+    lines: list[str] = field(default_factory=list)   # printable narrative
+
+    @property
+    def delta_cosine(self) -> float:
+        b, a = self.baseline.get("test_cosine"), self.augmented.get("test_cosine")
+        return round(float(a) - float(b), 4) if b is not None and a is not None \
+            else float("nan")
+
+    @property
+    def delta_mse(self) -> float:
+        b, a = self.baseline.get("test_mse"), self.augmented.get("test_mse")
+        return round(float(a) - float(b), 6) if b is not None and a is not None \
+            else float("nan")

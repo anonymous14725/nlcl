@@ -40,9 +40,11 @@ from pathlib import Path
 from .models import DomainBlueprint, SynthResult
 
 # ------------------------------------------------------------------ seed
-# Real structure of reference implementations of two domains (fetched from
-# public code/docs 2026-12-10, trimmed to the skeleton the DSE extracts).
-# The OFFLINE path parses these with the same ast pipeline as the web path.
+# Real structure of reference implementations of four domains (robotics and
+# audio fetched from public code/docs 2026-12-10, blockchain and
+# bioinformatics added 2026-12-12 for the v4.1 domain-expansion run; all
+# trimmed to the skeleton the DSE extracts).  The OFFLINE path parses these
+# with the same ast pipeline as the web path.
 SEED_CODE: dict[str, list[str]] = {
     "robotics": [
         '''
@@ -109,6 +111,103 @@ class Player:
         self.position = 0
     def seek(self, seconds):
         self.position = seconds
+''',
+    ],
+    "blockchain": [
+        '''
+class Block:
+    def __init__(self, index, timestamp, data, previous_hash):
+        self.index = index
+        self.timestamp = timestamp
+        self.data = data
+        self.previous_hash = previous_hash
+        self.nonce = 0
+        self.hash = self.compute_hash()
+    def compute_hash(self):
+        return str(self.index) + str(self.timestamp) + str(self.nonce)
+    def mine(self, difficulty):
+        while self.hash[:difficulty] != "0" * difficulty:
+            self.nonce += 1
+            self.hash = self.compute_hash()
+''',
+        '''
+class BlockHeader:
+    def __init__(self, timestamp, previous_hash):
+        self.timestamp = timestamp
+        self.previous_hash = previous_hash
+        self.nonce = 0
+        self.hash = ""
+        self.difficulty = 3
+    def compute_hash(self):
+        return str(self.timestamp) + str(self.nonce)
+    def mine(self, difficulty):
+        while self.hash[:difficulty] != "0" * difficulty:
+            self.nonce += 1
+            self.hash = self.compute_hash()
+''',
+        '''
+class Transaction:
+    def __init__(self, sender, receiver, amount):
+        self.sender = sender
+        self.receiver = receiver
+        self.amount = amount
+        self.timestamp = 0
+        self.signature = ""
+        self.hash = ""
+    def to_dict(self):
+        return {"sender": self.sender, "receiver": self.receiver,
+                "amount": self.amount}
+    def sign(self, key):
+        self.signature = key + self.sender + self.receiver
+        self.hash = str(self.timestamp) + self.signature
+''',
+    ],
+    "bioinformatics": [
+        '''
+class Sequence:
+    def __init__(self, identifier, seq):
+        self.identifier = identifier
+        self.seq = seq.upper()
+        self.length = len(seq)
+        self.score = 0
+    def complement(self):
+        table = {"A": "T", "T": "A", "C": "G", "G": "C"}
+        return "".join(table.get(b, b) for b in self.seq)
+    def gc_content(self):
+        gc = self.seq.count("G") + self.seq.count("C")
+        return gc / self.length
+''',
+        '''
+class Gene:
+    def __init__(self, name, sequence, length):
+        self.name = name
+        self.sequence = sequence
+        self.length = length
+        self.position = 0
+        self.score = 0
+    def gc_content(self):
+        gc = self.sequence.count("G") + self.sequence.count("C")
+        return gc / max(self.length, 1)
+    def mutate(self, position, base):
+        self.sequence = self.sequence[:position] + base \
+            + self.sequence[position + 1:]
+        self.position = position
+''',
+        '''
+class Alignment:
+    def __init__(self, query, target):
+        self.query = query
+        self.target = target
+        self.length = max(len(query), len(target))
+        self.score = 0
+        self.identity = 0.0
+    def align(self):
+        matches = sum(1 for a, b in zip(self.query, self.target) if a == b)
+        self.identity = matches / max(self.length, 1)
+        return self.identity
+    def score_alignment(self, matrix):
+        self.score = sum(matrix.get((a, b), 0)
+                         for a, b in zip(self.query, self.target))
 ''',
     ],
 }
@@ -298,6 +397,29 @@ class DomainSynthesizer:
         lines.append(f"   [synth] done in {time.time() - t0:.2f}s")
         result.lines = lines
         return result
+
+    def synthesize_many(self, names: list[str]) -> list[SynthResult]:
+        """v4.1 domain expansion: several domains synthesized CONCURRENTLY.
+
+        Each domain runs its own full ring (gather -> parallel AST ->
+        blueprint -> gate -> register) in the pool, exactly like a single
+        synthesize() — the gates are per-domain and never shared.  The
+        summary line reports how many of the batch registered.
+        """
+        names = [n for n in (names or []) if n]
+        if not names:
+            return []
+        t0 = time.time()
+        with ThreadPoolExecutor(max_workers=min(self.max_workers, len(names))) \
+                as ex:
+            results = list(ex.map(self.synthesize, names))
+        reg = sum(1 for r in results if r.registered)
+        for r in results:
+            r.lines.append(f"   [synth] batch: {reg}/{len(results)} domain(s) "
+                           "registered in "
+                           f"{time.time() - t0:.2f}s (parallel workers="
+                           f"{min(self.max_workers, len(names))})")
+        return results
 
     # ------------------------------------------------------------ gather
     def _gather_code(self, name: str, lines: list[str]) -> list[str]:

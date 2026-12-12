@@ -15,6 +15,11 @@ The previous versions (v3.x) treated the input as discrete tokens and the resear
 > :buffer :think :synthesize`, plus the `--profile` CLI flag and the
 > `NLCL_PROFILE` / `NLCL_WORKERS` env overrides.
 
+> **v4.1** extends this architecture with the Data Pipeline, the parallel
+> multi-domain DSE and live thinking transparency — see
+> `docs/NLCL_Data_Pipeline_Live_Thinking_v4.1.md` (`:data run`,
+> `:thinklive`, `:thinkweb`, `:synthesize a b c`).
+
 ---
 
 ## 2. Core Architecture: The Parallel Tensor-Buffer Engine

@@ -1,5 +1,47 @@
 # The autonomous agent delivery — what changed and why
 
+## v4.1 — the Data Pipeline, parallel domain synthesis, live thinking
+
+Three research layers on top of v4.0, all inside the same gates:
+
+1. **The Data Pipeline (Ring R-D, `v4/data_pipeline.py`)**: the locked
+   corpus becomes a synthetic-data factory. Deterministic transforms
+   (rename / value / paraphrase / prop / graft, single- and two-step)
+   compose candidates from the TRAIN split only; every candidate is
+   dry-run through the interpreter so its target is MEASURED, never
+   invented; four quality gates screen the set (parse, label, signature
+   dedup, diversity cap); a K-fold-CV over the train split selects the
+   recipe and the SGD seed, and the control baseline pays the identical
+   protocol — the test split only ever scores.  Live: `:data run`.
+   The honest measured result: quality-screened two-step compositions
+   stabilize the token model (seed-variance −40%), naive augmentation
+   hurts, and the CV gate correctly refuses non-validating recipes.
+2. **Parallel domain synthesis (`v4/domain_synthesizer.py`)**: several
+   domains synthesize CONCURRENTLY, each through its own full gated ring;
+   two new offline seed domains (blockchain, bioinformatics) join
+   robotics and audio.  Live: `:synthesize robotics blockchain
+   bioinformatics` → 3/3 registered in 0.04s.
+3. **Live thinking transparency (`v4/live_think.py`)**: a thread-safe
+   ThinkEventBus publishes every parallel step (spawn → evidence → prune →
+   select → gate → done); `:thinklive <word>` streams it into the terminal
+   and `:thinkweb [port]` serves it to any browser on the machine through
+   a dependency-free stdlib SSE page (fully offline, localhost only).
+
+Hardware-adaptive: the pipeline budget (60/160/320/480 candidates), CV
+folds and seeds scale with the detected tier.  Tests: `test_v41.py`
+(17 tests) — 121 autonomy tests total, all green.
+
+## v4.0 — the Parallel Tensor-Buffer Autonomous Architecture
+
+The paradigm shift: sentences are a flow of tensor states (TBSM buffer
+windows with a learned contraction transition operator), thinking is
+parallel (the PRO branches on every POS hypothesis at once), new domains
+are synthesized from researched code (DSE, AST-extracted blueprints gated
+by a core replay), and the stack self-tunes to the detected hardware
+(CPU/RAM/GPU → tier → tuning).  Live commands `:hw :profile :buffer
+:think :synthesize`, the `--profile` flag, `NLCL_PROFILE`/`NLCL_WORKERS`.
+Full blueprint: `docs/NLCL_Parallel_Tensor_Buffer_Architecture_v4.0.md`.
+
 ## v3.1 — the Fully Autonomous Research Loop (4-ring ARL)
 
 The open-world growth of v2.8 asked one question the loop itself could not
