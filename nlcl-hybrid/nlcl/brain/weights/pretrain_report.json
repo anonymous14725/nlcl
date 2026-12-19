@@ -1,0 +1,121 @@
+{
+  "model": "telemetry_moe_pre",
+  "trained_at": "2026-12-19T03:05:21Z",
+  "pretraining": true,
+  "params_total": 10952,
+  "experts": 8,
+  "hidden": 48,
+  "corpus": {
+    "real_samples": 80167,
+    "synthetic_prior_samples": 1040,
+    "synthetic_regimes": [
+      "cpu-saturation",
+      "disk-fill",
+      "fork-storm",
+      "memory-leak"
+    ],
+    "holdout": 12025,
+    "holdout_is": "shuffled balanced split (the v2 methodology \u2014 the corpus is phase-ordered)",
+    "synthetic_holdout": 208
+  },
+  "curriculum": [
+    {
+      "stage": "reconstruction",
+      "restarts": [
+        {
+          "init_seed": 20261219,
+          "exit_val_real": 0.20214
+        },
+        {
+          "init_seed": 20262219,
+          "exit_val_real": 0.05405
+        },
+        {
+          "init_seed": 20263219,
+          "exit_val_real": 0.06122
+        },
+        {
+          "init_seed": 20264219,
+          "exit_val_real": 0.06341
+        }
+      ],
+      "selected_init_seed": 20262219,
+      "entry_val_real": 0.20214,
+      "exit_val_real": 0.05405,
+      "entry_val_synth": 25.09248,
+      "exit_val_synth": 4.31072,
+      "improved": true,
+      "epochs": 120,
+      "upweight_anomalies": 0.0,
+      "freeze_gate": false
+    },
+    {
+      "stage": "anomaly-prior",
+      "entry_val_real": 0.05405,
+      "exit_val_real": 0.05527,
+      "entry_val_synth": 4.30273,
+      "exit_val_synth": 2.76156,
+      "improved": true,
+      "epochs": 10,
+      "upweight_anomalies": 1.5,
+      "freeze_gate": false
+    },
+    {
+      "stage": "specialization",
+      "entry_val_real": 0.05527,
+      "exit_val_real": 0.05502,
+      "entry_val_synth": 2.76156,
+      "exit_val_synth": 2.61605,
+      "improved": true,
+      "epochs": 8,
+      "upweight_anomalies": 0.0,
+      "freeze_gate": true
+    }
+  ],
+  "final_val_loss": 0.05502449397728612,
+  "final_synth_val_loss": 2.300114028417432,
+  "reference_v2_loss_on_same_holdout": 0.07898,
+  "anomaly_threshold_rmse_p99": 0.34837299761992285,
+  "val_recon_rmse_p99": 0.34837299761992285,
+  "expert_utilisation_val": [
+    152,
+    2265,
+    1150,
+    6017,
+    1195,
+    6118,
+    3604,
+    3549
+  ],
+  "norm_mu": [
+    0.15583433864620505,
+    0.0077512949333822445,
+    0.8105502048097598,
+    0.0004979770905805137,
+    0.025230818026583404,
+    0.32269917043279206,
+    0.6773008295672188,
+    0.0,
+    0.013631587443683313,
+    0.31342016901948966,
+    0.003009318912257341,
+    0.0499587803231506
+  ],
+  "norm_sd": [
+    0.2507116452136881,
+    0.028019754705407122,
+    0.3168541550577556,
+    0.008769968724631948,
+    0.07002556807920635,
+    0.2234640408674678,
+    0.22346404086746785,
+    1e-06,
+    0.07858866493155872,
+    0.25473170872842316,
+    0.0018292416599336627,
+    0.06543149676272311
+  ],
+  "wall_seconds": 287.1,
+  "notes": "v12 pre-training: a fresh brain of the v2 architecture family went through a staged curriculum \u2014 broad real reconstruction (the v2 budget), then a labelled synthetic catastrophic-prior curriculum under a 2% per-stage real-fit guard-rail, then gate-frozen expert specialization. Every stage admitted on measured holdout evidence; final ship gate: real fit within 5% of v2 for the measured ~10x catastrophic-coverage gain.",
+  "within_reference": true
+}

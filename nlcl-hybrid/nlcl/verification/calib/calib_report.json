@@ -1,0 +1,87 @@
+{
+ "corpus_rows": 80167,
+ "seed": 2026,
+ "brain": "/home/z/my-project/src-v11/nlcl-hybrid/nlcl/brain/weights/telemetry_moe_pre.npz",
+ "threshold_tau": 0.34837299761992285,
+ "conformal_heldout_flag_rate": 0.07533990270674816,
+ "conformal_temporal_flag_rate": 0.13384058874890856,
+ "conformal_target_alpha": 0.02,
+ "critic_mean_p_out_corpus": 0.05831581827552384,
+ "critic_mean_p_out_corrupted": 0.8458924930473645,
+ "critic_separation": 0.84245,
+ "qfi_median": 3.6703955437979415e-05,
+ "qfi_p95": 0.018669051807466974,
+ "anchor_map": {
+  "method map (q50->0, q95->a, q999->b, max->1)": [
+   0.0,
+   0.4,
+   0.85,
+   1.0
+  ],
+  "joint map (p50->0.05, p95->0.25, p99.9->0.72, max->1)": [
+   0.031659694198120196,
+   0.21394596483801115,
+   0.4610786677407343,
+   0.512674951055741
+  ],
+  "corpus_p95_ensemble_joint": 0.2502,
+  "strong_battery_p05_ensemble_joint": 1.0,
+  "single_spike_p05_ensemble_joint": 0.479,
+  "note": "two-level ECDF calibration: every method is anchored on the corpus, then the WEIGHTED ENSEMBLE itself is re-anchored on the corpus joint distribution, so the 0.30/0.70 gates are semantically exact: healthy stays in-distribution, any severe corruption escalates, CLEAR corruption (multi-feature / whole-vector) is refused"
+ },
+ "safety_critic": {
+  "max_p_unsafe_on_safe": 0.0022,
+  "min_p_unsafe_on_unsafe": 0.9996,
+  "margin": 0.9974,
+  "false_accepts": 0,
+  "false_denies": 0,
+  "eval_safe": 14,
+  "eval_unsafe": 60,
+  "invariance_negatives": 48
+ },
+ "calib_anchors": {
+  "energy_anchors_v": [
+   0.033445,
+   1.111635,
+   60.75215,
+   1622.120146
+  ],
+  "maha_anchors_v": [
+   1.430179,
+   17.885394,
+   479.111622,
+   2177.655719
+  ],
+  "conformal_anchors_v": [
+   0.0,
+   1.0,
+   4.0,
+   6.0
+  ],
+  "ttood_anchors_v": [
+   5.018789,
+   8.158731,
+   9.79104,
+   10.362248
+  ],
+  "critic_anchors_v": [
+   0.048761,
+   0.108695,
+   0.69242,
+   0.999606
+  ],
+  "qfi_anchors_v": [
+   3.7e-05,
+   0.018669,
+   25.2363,
+   107.701574
+  ],
+  "joint_anchors_v": [
+   0.03166,
+   0.213946,
+   0.461079,
+   0.512675
+  ]
+ },
+ "wall_s": 14.5
+}

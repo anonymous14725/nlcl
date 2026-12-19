@@ -1,0 +1,14 @@
+target/
+dist/
+*.egg-info/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.so
+*.tmp
+.nlcl/
+
+# per-install secret material — NEVER commit
+**/secrets/audit_signing_key.hex
+.nlcl-v9/

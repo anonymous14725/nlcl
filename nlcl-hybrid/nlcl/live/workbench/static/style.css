@@ -1,0 +1,13 @@
+
+/* ---- v12: Monitor + Graphs ---- */
+.graph-editor{
+  width: 100%; min-height: 320px; box-sizing: border-box;
+  background: #0d1016; color: #d7dbe6; border: 1px solid #232838;
+  border-radius: 8px; padding: 10px; font-size: 12.5px;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  resize: vertical; white-space: pre;
+}
+.mono-list-item{
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12.5px; padding: 2px 0; border-bottom: 1px dotted #1c2030;
+}

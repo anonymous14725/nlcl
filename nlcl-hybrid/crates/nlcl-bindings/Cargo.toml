@@ -1,0 +1,21 @@
+[package]
+name = "nlcl-bindings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "PyO3 bindings: exposes nlcl-core to the Python planes as module `nlcl_rust`"
+
+[lib]
+name = "nlcl_rust"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+nlcl-core = { path = "../nlcl-core" }
+pyo3.workspace = true
+numpy.workspace = true
+tokio.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+chrono.workspace = true
+uuid.workspace = true

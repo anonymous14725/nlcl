@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>NLCL AgentOS — Glass Box Workbench</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<div id="topbar">
+  <header class="topbar-row">
+    <span class="brand">NLCL AgentOS <span class="brand-sub">— Glass Box Workbench</span></span>
+    <span id="conn" class="conn"><span id="conn-dot" class="dot down"></span><span id="conn-text">SSE connecting…</span></span>
+    <span class="spacer"></span>
+    <span id="who" class="who" hidden>signed in as <b id="who-name"></b><span id="role-badge" class="role-badge"></span></span>
+    <button id="btn-login" class="btn btn-small" type="button">Sign in</button>
+    <button id="btn-logout" class="btn btn-small" type="button" hidden>Sign out</button>
+  </header>
+  <nav id="tabs">
+    <button class="tab-btn active" data-tab="overview" type="button">Overview</button>
+    <button class="tab-btn" data-tab="monitor" type="button">Monitor</button>
+    <button class="tab-btn" data-tab="graphs" type="button">Graphs</button>
+    <button class="tab-btn" data-tab="brain" type="button">Brain</button>
+    <button class="tab-btn" data-tab="devices" type="button">Devices</button>
+    <button class="tab-btn" data-tab="layers" type="button">Layers (v9)</button>
+    <button class="tab-btn" data-tab="v11" type="button">v11 planes</button>
+    <button class="tab-btn" data-tab="logs" type="button">Logs</button>
+    <button class="tab-btn" data-tab="system" type="button">System</button>
+  </nav>
+</div>
+
+<main id="main">
+
+  <!-- ============================================================ OVERVIEW -->
+  <section class="panel active" id="tab-overview">
+    <div id="ov-chips" class="chips"><span class="placeholder">loading agentd status…</span></div>
+    <div class="ov-grid">
+      <div class="card" id="card-feed">
+        <div class="card-head"><span>Live event feed — SSE</span><span class="spacer"></span><span id="feed-count" class="head-note">0 events</span></div>
+        <div id="feed" class="feed"><p class="placeholder">waiting for events…</p></div>
+      </div>
+      <div class="ov-col">
+        <div class="card">
+          <div class="card-head"><span>Brain — last score</span></div>
+          <div id="ov-brain" class="card-body"><p class="placeholder">loading…</p></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><span>Command console</span><span class="spacer"></span><span class="head-note">POST /api/command</span></div>
+          <div class="card-body">
+            <form id="cmd-form" class="inline-form">
+              <input id="cmd-inp" class="mono-inp" placeholder="type an English command..." autocomplete="off" autocapitalize="none">
+              <button class="btn btn-primary" type="submit">Send</button>
+            </form>
+            <div id="cmd-out" class="console-out" hidden></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><span>Blueprint agent</span><span class="spacer"></span><span class="head-note">POST /api/agent/run</span></div>
+          <div class="card-body">
+            <button id="ag-run" class="btn btn-primary" type="button">Let the agent work</button>
+            <div id="ag-report" class="mini-out empty"></div>
+            <div id="ag-approve" class="approve-row" hidden>
+              <input id="ag-feedback" placeholder="feedback (optional)" autocomplete="off">
+              <button id="ag-like" class="btn btn-good" type="button">like</button>
+              <button id="ag-dislike" class="btn btn-bad" type="button">dislike (rolls back)</button>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><span>Administration</span><span class="spacer"></span><span class="head-note">admin gates</span></div>
+          <div class="card-body admin-body">
+            <div class="admin-row">
+              <input id="promote-id" placeholder="proposal id" autocomplete="off" autocapitalize="none">
+              <button id="promote-btn" class="btn" type="button">Promote proposal</button>
+              <span id="promote-out" class="small"></span>
+            </div>
+            <div class="admin-row">
+              <input id="rb-agent" placeholder="agent name" autocomplete="off" autocapitalize="none">
+              <input id="rb-reason" placeholder="reason" autocomplete="off">
+              <button id="rb-btn" class="btn" type="button">Rollback agent</button>
+              <span id="rb-out" class="small"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ MONITOR (v12) -->
+  <section class="panel" id="tab-monitor">
+    <div id="mon-chips" class="chips"><span class="placeholder">reading the live system…</span></div>
+    <div class="sys-grid">
+      <div class="card sys-wide">
+        <div class="card-head"><span>Processes — live /proc (2 s)</span><span id="mon-proc-count" class="head-note"></span><span class="spacer"></span><span class="head-note">GET /api/monitor · kill = SIGTERM</span></div>
+        <div class="card-body">
+          <table class="log-table">
+            <thead><tr><th>pid</th><th>command</th><th>cpu %</th><th>mem MB</th><th>state</th><th></th></tr></thead>
+            <tbody id="mon-proc-body"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span>Services (openrc)</span><span class="spacer"></span><span class="head-note">POST /api/monitor/service</span></div>
+        <div class="card-body">
+          <table class="log-table">
+            <thead><tr><th>service</th><th>rc state</th><th></th></tr></thead>
+            <tbody id="mon-svc-body"></tbody>
+          </table>
+          <div id="mon-svc-out" class="small"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span>Settle — the auto-installer</span><span class="spacer"></span><span class="head-note">nlcl settle status</span></div>
+        <div class="card-body">
+          <div id="mon-settle" class="mini-out empty">loading…</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span>Guardian — repairs &amp; precise blockers</span><span class="spacer"></span><span class="head-note">nlcl guardian</span></div>
+        <div class="card-body">
+          <div id="mon-guardian" class="mini-out empty">loading…</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ GRAPHS (v12) -->
+  <section class="panel" id="tab-graphs">
+    <div class="sys-grid">
+      <div class="card">
+        <div class="card-head">
+          <span>Autonomy graphs</span>
+          <span class="spacer"></span>
+          <select id="graph-select" class="mono-inp" style="max-width:180px"></select>
+          <button id="graph-load" class="btn" type="button">Load</button>
+          <button id="graph-reset" class="btn" type="button">Reset to default</button>
+        </div>
+        <div class="card-body">
+          <p class="muted">The four control graphs of the OS as editable DATA: <b>autonomy</b> (agentd cadence), <b>settle</b> (the auto-installer policy), <b>guardian</b> (the repair ladder), <b>pretrain</b> (the brain curriculum). Save validates (edges must reference existing nodes), versions every change into a history file, and lands in the audit chain. Services hot-reload every cycle — no reboot, no restart.</p>
+          <div id="graph-summary"></div>
+          <textarea id="graph-editor" class="graph-editor mono-inp" rows="18" spellcheck="false"></textarea>
+          <div class="inline-form">
+            <button id="graph-save" class="btn btn-primary" type="button">Validate + save (login needed)</button>
+            <span id="graph-out" class="small"></span>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span>Nodes &amp; edges</span><span class="spacer"></span><span class="head-note">read-only view</span></div>
+        <div class="card-body"><div id="graph-nodes" class="mini-out empty">pick a graph…</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================== BRAIN -->
+  <section class="panel" id="tab-brain">
+    <div class="brain-grid">
+      <div class="card">
+        <div class="card-head"><span>Brain model</span><span class="spacer"></span><span id="brain-score" class="head-note"></span></div>
+        <div id="brain-model" class="card-body"><p class="placeholder">loading…</p></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span>Reconstruction error — live history</span><span class="spacer"></span><span class="head-note">last 60 samples</span></div>
+        <div class="card-body">
+          <canvas id="spark" class="spark"></canvas>
+          <div class="expert-block">
+            <div class="expert-label">expert utilization — which expert routed the last snapshot</div>
+            <div id="expert-bar" class="expert-bar"><p class="placeholder">loading…</p></div>
+            <div id="expert-note" class="small muted"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ DEVICES -->
+  <section class="panel" id="tab-devices">
+    <div class="dev-grid">
+      <div class="card">
+        <div class="card-head"><span>Attached devices</span><span id="dev-count" class="head-note"></span><span class="spacer"></span><button id="scan-btn" class="btn" type="button">Scan now</button></div>
+        <div class="card-body">
+          <div id="dev-summary" class="chips chips-small"></div>
+          <div id="pyusb-note" class="info-box" hidden>endpoint I/O requires pyusb; discovery runs on sysfs</div>
+          <div id="dev-area"><p class="placeholder">loading…</p></div>
+          <div id="scan-out" class="small"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span>Hotplug events</span><span class="spacer"></span><span class="head-note">add / remove, newest first</span></div>
+        <div id="hotplug-list" class="mono-list"><p class="placeholder">loading…</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================== LAYERS -->
+  <section class="panel" id="tab-layers">
+    <div id="glass-cards" class="glass-cards"><p class="placeholder">loading the Glass Box snapshot…</p></div>
+    <div id="layers-list" class="layers-list">
+      <div class="layer-row">
+        <div class="layer-head">
+          <span class="layer-rank">L1</span>
+          <span class="layer-name">Safety Kernel</span>
+          <span class="layer-desc">the unfireable kernel — policy matrix and model check of the guard set</span>
+          <button class="btn run-btn" type="button" data-layer="kernel">Run</button>
+        </div>
+        <pre id="out-kernel" class="layer-out" hidden></pre>
+      </div>
+      <div class="layer-row">
+        <div class="layer-head">
+          <span class="layer-rank">L2</span>
+          <span class="layer-name">Brain</span>
+          <span class="layer-desc">the sparse mixture-of-experts core — token streaming, predictive prefetch, cache state</span>
+          <button class="btn run-btn" type="button" data-layer="brain">Run</button>
+        </div>
+        <pre id="out-brain" class="layer-out" hidden></pre>
+      </div>
+      <div class="layer-row">
+        <div class="layer-head">
+          <span class="layer-rank">L3</span>
+          <span class="layer-name">Device</span>
+          <span class="layer-desc">USB driver synthesis — capture, decode, binary analysis, hardware-in-the-loop validation</span>
+          <button class="btn run-btn" type="button" data-layer="device">Run</button>
+        </div>
+        <pre id="out-device" class="layer-out" hidden></pre>
+      </div>
+      <div class="layer-row">
+        <div class="layer-head">
+          <span class="layer-rank">L4</span>
+          <span class="layer-name">Tensor</span>
+          <span class="layer-desc">the coordinated agent swarm — plan tensor, clusters, conflict resolution</span>
+          <button class="btn run-btn" type="button" data-layer="tensor">Run</button>
+        </div>
+        <pre id="out-tensor" class="layer-out" hidden></pre>
+      </div>
+      <div class="layer-row">
+        <div class="layer-head">
+          <span class="layer-rank">L5</span>
+          <span class="layer-name">Sim</span>
+          <span class="layer-desc">physics bridge and symbolic engine — sensor effect, vibration, closed-form math</span>
+          <button class="btn run-btn" type="button" data-layer="sim">Run</button>
+        </div>
+        <pre id="out-sim" class="layer-out" hidden></pre>
+      </div>
+      <div class="layer-row">
+        <div class="layer-head">
+          <span class="layer-rank">L6</span>
+          <span class="layer-name">Will</span>
+          <span class="layer-desc">autonomous package management under oversight — pip resolve and the rectification loop</span>
+          <button class="btn run-btn" type="button" data-layer="will">Run</button>
+        </div>
+        <pre id="out-will" class="layer-out" hidden></pre>
+      </div>
+      <div class="layer-row">
+        <div class="layer-head">
+          <span class="layer-rank">L7</span>
+          <span class="layer-name">Glass Box</span>
+          <span class="layer-desc">the auditability facade — tensor state, neural trace, hash-linked command log</span>
+          <button class="btn run-btn" type="button" data-layer="glass">Run / refresh</button>
+        </div>
+        <pre id="out-glass" class="layer-out" hidden></pre>
+      </div>
+    </div>
+    <div class="forge-grid">
+      <div class="card">
+        <div class="card-head"><span>Forge — one English sentence, one new tool</span><span class="spacer"></span><span class="head-note">POST /api/forge</span></div>
+        <div class="card-body">
+          <form id="forge-form" class="inline-form">
+            <input id="forge-sentence" class="mono-inp" placeholder="build a tool that counts words in a text" autocomplete="off" autocapitalize="none">
+            <button id="forge-btn" class="btn btn-primary" type="submit">Forge tool</button>
+          </form>
+          <div id="forge-report" class="mini-out empty"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span>Call a forged tool</span><span class="spacer"></span><span class="head-note">POST /api/forge/call</span></div>
+        <div class="card-body">
+          <form id="forge-call-form" class="inline-form">
+            <input id="forge-tool" class="mono-inp" placeholder="tool name" autocomplete="off" autocapitalize="none">
+            <input id="forge-text" class="mono-inp" placeholder="input text for the tool" autocomplete="off">
+            <button class="btn" type="submit">Call</button>
+          </form>
+          <div id="forge-out" class="mini-out empty"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ v11 PLANE -->
+  <section class="panel" id="tab-v11">
+    <div class="forge-grid">
+      <div class="card">
+        <div class="card-head"><span>Kernel synthesis (real .ko, compiled in the OS)</span><span class="spacer"></span><span class="head-note">GET/POST /api/synth</span></div>
+        <div class="card-body">
+          <div id="synth-status" class="mini-out empty">loading…</div>
+          <button id="synth-run" class="btn btn-primary" type="button">Synthesize one kernel module</button>
+          <div id="synth-out" class="mini-out empty"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span>Storage (mount, inventory, hash, scan)</span><span class="spacer"></span><span class="head-note">GET /api/storage</span></div>
+        <div class="card-body">
+          <div id="storage-out" class="mini-out empty">no device inspected yet — attach one and the OS reacts within seconds</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span>Persistent state (NLCL_STATE)</span><span class="spacer"></span><span class="head-note">GET /api/state</span></div>
+        <div class="card-body">
+          <div id="state-out" class="mini-out empty">loading…</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span>Web research (real ladder, citations)</span><span class="spacer"></span><span class="head-note">GET/POST /api/research</span></div>
+        <div class="card-body">
+          <form id="research-form" class="inline-form">
+            <input id="research-topic" class="mono-inp" placeholder="topic (empty = next agenda topic)" autocomplete="off">
+            <button id="research-btn" class="btn btn-primary" type="submit">Research</button>
+          </form>
+          <div id="research-out" class="mini-out empty"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span>Grown brain (in-OS training)</span><span class="spacer"></span><span class="head-note">GET/POST /api/grow</span></div>
+        <div class="card-body">
+          <button id="grow-run" class="btn" type="button">Grow the brain on live telemetry</button>
+          <div id="grow-out" class="mini-out empty"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span>Generated desktop (tty1)</span><span class="spacer"></span><span class="head-note">GET /api/desktop</span></div>
+        <div class="card-body">
+          <div id="desktop-out" class="mini-out empty">loading…</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ LOGS -->
+  <section class="panel" id="tab-logs">
+    <div class="logs-toolbar">
+      <div class="filter-group"><span class="filter-label">subsystem</span><div id="log-subs" class="fbtns"></div></div>
+      <div class="filter-group"><span class="filter-label">level</span><div id="log-levels" class="fbtns"></div></div>
+      <div class="filter-group">
+        <label class="tail-toggle"><input type="checkbox" id="live-tail" checked><span>live tail</span></label>
+        <button id="logs-refresh" class="btn" type="button">Reload</button>
+        <span id="log-count" class="head-note"></span>
+      </div>
+    </div>
+    <div id="log-state"></div>
+    <div class="log-scroll">
+      <table class="log-table">
+        <thead><tr><th>time</th><th>subsystem</th><th>level</th><th>event</th><th>data</th></tr></thead>
+        <tbody id="log-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============================================================== SYSTEM -->
+  <section class="panel" id="tab-system">
+    <div class="sys-grid">
+      <div class="card sys-wide">
+        <div class="card-head"><span>Install to disk</span><span class="spacer"></span><span class="head-note">POST /api/install</span></div>
+        <div class="card-body">
+          <p class="muted">Installs the running system onto a whole disk, so the machine boots NLCL AgentOS natively (VirtualBox, VMware or bare metal).</p>
+          <div class="warn-box">Warning 1 — this ERASES the target disk completely. Every byte on it will be lost. There is no undo.</div>
+          <div class="warn-box">Warning 2 — the disk gets a DOS label with a 512 MiB FAT32 ESP and an ext4 root: a syslinux MBR for BIOS boots and a grub fallback image (\EFI\BOOT\BOOTX64.EFI) for UEFI boots. One layout, both firmwares.</div>
+          <form id="install-form" class="inline-form">
+            <label class="field-label" for="disk-inp">target disk</label>
+            <input id="disk-inp" class="mono-inp" value="/dev/sda" autocomplete="off" autocapitalize="none">
+            <button id="install-btn" class="btn btn-danger btn-big" type="button">INSTALL (ERASES DISK)</button>
+          </form>
+          <div id="install-confirm" class="confirm-box" hidden>
+            <p>Final confirmation — type <b>ERASE</b> to destroy <b id="confirm-target">/dev/sda</b> and install NLCL AgentOS on it.</p>
+            <div class="inline-form">
+              <input id="erase-inp" class="mono-inp" placeholder="type ERASE" autocomplete="off" autocapitalize="characters">
+              <button id="erase-btn" class="btn btn-danger" type="button" disabled>Confirm — erase and install</button>
+              <button id="install-cancel" class="btn" type="button">Cancel</button>
+            </div>
+          </div>
+          <div id="install-out" class="install-out"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span>Self-build</span><span class="spacer"></span><span class="head-note">POST /api/selfbuild</span></div>
+        <div class="card-body">
+          <p class="muted">The OS rebuilds itself into a next bootable ISO: it verifies every source compiles, runs its self-tests, then writes a hybrid BIOS+UEFI image under /var/lib/nlcl/builds.</p>
+          <button id="selfbuild-btn" class="btn btn-primary" type="button">Rebuild NLCL ISO now</button>
+          <div id="selfbuild-out"></div>
+          <h3 class="sub-head">Previous builds</h3>
+          <div id="selfbuild-history"><p class="placeholder">loading…</p></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span>Account</span><span class="spacer"></span><span class="head-note">GET /api/auth/status</span></div>
+        <div class="card-body">
+          <div id="auth-status"><p class="placeholder">loading…</p></div>
+          <button id="passwd-btn" class="btn" type="button">Change my password</button>
+          <form id="passwd-form" class="passwd-form" hidden>
+            <input id="pw-old" type="password" placeholder="current password" autocomplete="current-password">
+            <input id="pw-new1" type="password" placeholder="new password (8+ chars)" autocomplete="new-password">
+            <input id="pw-new2" type="password" placeholder="repeat new password" autocomplete="new-password">
+            <button class="btn btn-primary" type="submit">Change password</button>
+          </form>
+          <div id="passwd-out" class="small"></div>
+        </div>
+      </div>
+      <div class="card sys-wide">
+        <div class="card-head"><span>Quick reference — VM console</span><span class="spacer"></span><span class="head-note">nlcl &lt;command&gt;</span></div>
+        <div class="card-body">
+          <table class="quickref">
+            <thead><tr><th>command</th><th>what it does</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">nlcl status</td><td>print one dashboard frame: agentd, brain, devices, self-heal</td></tr>
+              <tr><td class="mono">nlcl top</td><td>live refreshing console dashboard (2 s), like top(1)</td></tr>
+              <tr><td class="mono">nlcl repl</td><td>the interactive English console (:forge, :agent, :glass, :quit)</td></tr>
+              <tr><td class="mono">nlcl install-disk /dev/sda</td><td>install to a real disk — asks you to type ERASE first</td></tr>
+              <tr><td class="mono">nlcl rebuild</td><td>rebuild the OS into a fresh bootable ISO (same as the button above)</td></tr>
+              <tr><td class="mono">nlcl daemon</td><td>start the always-on agent service (openrc: nlcl-agentd)</td></tr>
+              <tr><td class="mono">nlcl web</td><td>serve this workbench on http://127.0.0.1:8765</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer id="foot"><span>NLCL AgentOS 10.0 — every action is signed, logged and auditable</span></footer>
+
+<div id="login-overlay" class="overlay" hidden>
+  <div class="modal" role="dialog" aria-label="Sign in">
+    <h2>Sign in — Glass Box Workbench</h2>
+    <p class="muted">Viewing is open. Every mutating call needs your session token and lands in the audit chain.</p>
+    <form id="login-form">
+      <input id="li-user" placeholder="username" autocomplete="username" autocapitalize="none">
+      <input id="li-pass" type="password" placeholder="password" autocomplete="current-password">
+      <button id="li-btn" class="btn btn-primary" type="submit">Sign in</button>
+      <button id="li-cancel" class="btn" type="button">Cancel</button>
+    </form>
+    <div id="li-msg" class="small"></div>
+  </div>
+</div>
+
+<script src="/static/workbench.js" defer></script>
+</body>
+</html>

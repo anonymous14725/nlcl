@@ -1,0 +1,12 @@
+#!/bin/sh
+# AgenticOS (Unix launcher) -- run NLCL as a program, no `python -m nlcl`.
+# Uses $NLCL_PY if set, else python3, else python.
+set -e
+HERE="$(cd "$(dirname "$0")" && pwd)"
+if [ -n "$NLCL_PY" ]; then
+    exec "$NLCL_PY" "$HERE/agenticos.py" "$@"
+elif command -v python3 >/dev/null 2>&1; then
+    exec python3 "$HERE/agenticos.py" "$@"
+else
+    exec python "$HERE/agenticos.py" "$@"
+fi

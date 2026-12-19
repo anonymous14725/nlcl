@@ -1,0 +1,19 @@
+[package]
+name = "agenticos"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "AgenticOS native launcher: boots the NLCL hybrid AgentOS without `python -m nlcl`"
+
+# std-only on purpose: the launcher must compile in seconds on any machine
+# (Linux, macOS, Windows) and must never fail because of a missing crate.
+[dependencies]
+
+[[bin]]
+name = "agenticos"
+path = "src/main.rs"
+
+[profile.release]
+strip = true
+lto = true

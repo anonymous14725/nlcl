@@ -1,0 +1,9 @@
+{
+  "os": {
+    "folder": "a directory created and managed from the OS module vocabulary",
+    "file": "a plain file the OS module keeps in the system description",
+    "service": "a long-running OS-level service entry",
+    "process": "an OS process entry tracked in the system description",
+    "task": "a scheduled or one-off OS task entry"
+  }
+}
