@@ -1,0 +1,15 @@
+[nlcl]
+node_id = "nlcl-node-1"
+audit_chain_path = ".nlcl/audit.jsonl"
+# Per-install root of trust: EMPTY means boot generates/loads a
+# private key in <home>/secrets/audit_signing_key.hex (0600).
+# NEVER commit a real key here — see nlcl/boot/secrets.py.
+audit_signing_key_hex = ""
+governance_peers = ["nlcl-node-2", "nlcl-node-3"]
+quorum_threshold = 2
+state_dir = ".nlcl/state"
+home = ".nlcl"
+profile = "mid"
+tier = "mid"
+llm_backend = "off"
+auto_distill = false

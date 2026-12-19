@@ -1,0 +1,38 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "nlcl"
+version = "3.1.0"
+description = "AgenticOS — the NLCL hybrid AgentOS v3.1: a process-isolated, model-checked safety kernel (signed IPC, fail-closed, per-install keys), a research-scale sparse MoE brain with NVMe-tiered streaming (~8.4M params, honest prediction-quality metrics), USB device synthesis with subprocess-validated HIL, tensor planning, simulation, an autonomous pip/will layer, and a glass-box audit trail"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26",
+    "pynacl>=1.5",
+]
+
+[project.scripts]
+AgenticOS = "nlcl.__main__:main"
+agenticos = "nlcl.__main__:main"
+
+[project.optional-dependencies]
+web = ["httpx>=0.26", "beautifulsoup4>=4.12", "trafilatura>=1.6"]
+full = [
+    "scipy>=1.11",
+    "aiohttp>=3.9",
+    "httpx>=0.26",
+    "beautifulsoup4>=4.12",
+    "lxml>=5.0",
+    "trafilatura>=1.6",
+]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[tool.maturin]
+manifest-path = "crates/nlcl-bindings/Cargo.toml"
+module-name = "nlcl_rust"
+features = ["pyo3/extension-module"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests/python"]

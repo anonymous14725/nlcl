@@ -1,0 +1,167 @@
+{
+  "model": "telemetry_moe_v2",
+  "trained_at": "2026-12-15T13:34:09Z",
+  "real_data": {
+    "corpus": "/home/z/my-project/build/telemetry.jsonl",
+    "samples": 80167,
+    "features": [
+      "cpu_user",
+      "cpu_system",
+      "cpu_idle",
+      "cpu_iowait",
+      "cpu_steal",
+      "mem_used_frac",
+      "mem_avail_frac",
+      "swap_frac",
+      "disk_io_rate",
+      "ctx_rate",
+      "procs_running",
+      "loadavg1"
+    ],
+    "phases": [
+      "pytest suite (240 tests)",
+      "cpu-stress",
+      "disk-io-stress",
+      "memory-stress",
+      "process-spikes",
+      "idle"
+    ]
+  },
+  "params_total": 10952,
+  "experts": 8,
+  "hidden": 48,
+  "grew_from": "telemetry_moe_v1 (2,788 params, 428 samples)",
+  "train_samples": 64132,
+  "val_samples": 16034,
+  "epochs": 120,
+  "batch": 256,
+  "optimizer": "sgd+momentum-style, lr=0.012 x0.9950/ep",
+  "loss_history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.020219185733847272,
+      "val_loss": 2.287356034010381,
+      "lr": 0.011940000000000001
+    },
+    {
+      "epoch": 10,
+      "train_loss": 0.0007344273947388839,
+      "val_loss": 0.1833674884333324,
+      "lr": 0.011413321565589264
+    },
+    {
+      "epoch": 20,
+      "train_loss": 0.000628364170526016,
+      "val_loss": 0.15706806950586655,
+      "lr": 0.010855325763295414
+    },
+    {
+      "epoch": 30,
+      "train_loss": 0.0004398634894940681,
+      "val_loss": 0.10424476148836753,
+      "lr": 0.010324610302976355
+    },
+    {
+      "epoch": 40,
+      "train_loss": 0.000387972720635349,
+      "val_loss": 0.1071639701552722,
+      "lr": 0.009819841452272094
+    },
+    {
+      "epoch": 50,
+      "train_loss": 0.0008190994456592517,
+      "val_loss": 0.19679843846331274,
+      "lr": 0.009339750684823704
+    },
+    {
+      "epoch": 60,
+      "train_loss": 0.00046713876709260355,
+      "val_loss": 0.11544557476871706,
+      "lr": 0.008883131492360455
+    },
+    {
+      "epoch": 70,
+      "train_loss": 0.0004027161343989306,
+      "val_loss": 0.09931244817187593,
+      "lr": 0.008448836352643558
+    },
+    {
+      "epoch": 80,
+      "train_loss": 0.0003617872843711287,
+      "val_loss": 0.09805611121636387,
+      "lr": 0.00803577384564677
+    },
+    {
+      "epoch": 90,
+      "train_loss": 0.00033142739964028595,
+      "val_loss": 0.08370895335714765,
+      "lr": 0.007642905910726535
+    },
+    {
+      "epoch": 100,
+      "train_loss": 0.000315156413313394,
+      "val_loss": 0.07884690312967602,
+      "lr": 0.007269245237888734
+    },
+    {
+      "epoch": 110,
+      "train_loss": 0.0003039494332942172,
+      "val_loss": 0.08033389208039478,
+      "lr": 0.006913852786596043
+    },
+    {
+      "epoch": 120,
+      "train_loss": 0.000298466781033855,
+      "val_loss": 0.07485630851793906,
+      "lr": 0.006575835425880503
+    }
+  ],
+  "final_val_loss": 0.07485630851793906,
+  "anomaly_threshold_rmse_p99": 0.5739570355063892,
+  "val_recon_rmse_stats": {
+    "min": 0.005423964012872047,
+    "p50": 0.04622894378462203,
+    "p99": 0.5739570355063892,
+    "max": 3.88945100281912
+  },
+  "expert_utilisation_val": [
+    81,
+    64,
+    4371,
+    2197,
+    10429,
+    103,
+    4694,
+    10129
+  ],
+  "norm_mu": [
+    0.15567629190287777,
+    0.007740976842433342,
+    0.8110525562397833,
+    0.00048430209067724136,
+    0.024911335316825458,
+    0.323740150775157,
+    0.6762598492248549,
+    0.0,
+    0.013112477195827678,
+    0.3169884787554754,
+    0.0030076559649493953,
+    0.050456044470083505
+  ],
+  "norm_sd": [
+    0.24934465961229724,
+    0.028172473297667568,
+    0.3150234473343064,
+    0.008623916164546476,
+    0.06988221181334063,
+    0.22191827665287212,
+    0.2219182766528717,
+    1e-06,
+    0.07707872225823013,
+    0.25374477583338073,
+    0.001822777252513398,
+    0.06560502503752146
+  ],
+  "wall_seconds": 68.5,
+  "notes": "v2 of the shipped brain: same architecture family as v1, capacity grown (4->8 experts, 24->48 hidden) to match the full 80k-sample real corpus; still genuinely trained by gradient descent, no decorative parameters."
+}

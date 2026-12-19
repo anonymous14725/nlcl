@@ -1,469 +1,334 @@
-# NLCL — Natural Language Computational Language
+# AgenticOS — NLCL Hybrid AgentOS v3.1 (architecture v9.0)
 
-**Natural language as the programming language itself.** NLCL turns English
-instructions into semantic operations, applies them to a persistent
-intermediate representation (IR), and generates code for multiple domains —
-under a runtime **invariance gate** that measures, in numbers, what each
-change does to the system before it is allowed to land.
+**Version 3.1.0** — the hybrid AgentOS integrating the **NLCL Omni-Device
+Autonomous AgentOS (v9.0)** architecture and **Appendix A's five
+countermeasures** as seven real layers, running as a standalone program —
+and, after the **external security review of v3.0**, rebuilt on honest
+foundations (see *What the review found and what changed* below):
 
-> Sentences become semantic tokens → tokens become computational structures →
-> structures become a language-independent IR → the IR compiles into
-> cooperating modules. Nothing lands in the live state without passing the
-> gates.
+```bash
+AgenticOS                # the REPL — no `python -m nlcl` anywhere
+AgenticOS boot           # POST + login + kernel gate + autonomous cycle
+AgenticOS kernel         # the safety kernel's card + policy matrix
+AgenticOS device         # synthesize USB drivers (capture -> binary analysis -> HIL)
+AgenticOS v9             # run all seven layers end to end
+```
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-432%20passing-brightgreen.svg)](#benchmark-results)
-[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](#quick-start)
-[![Offline-first](https://img.shields.io/badge/runtime-offline--first-8b5cf6.svg)](#optional-language-model-backends)
-[![Architecture](https://img.shields.io/badge/autonomy%20architecture-v4.1-f59e0b.svg)](#the-parallel-tensorbuffer-autonomous-architecture-v40--v41)
+Three ways to launch, all the same CLI:
 
-*This project is an independent research prototype shared to invite feedback.
-It is not affiliated with or endorsed by Anthropic.*
+| launcher | how | needs |
+|---|---|---|
+| **`AgenticOS.bat`** (Windows) / **`./agenticos`** (Unix) / `agenticos.py` | run from the repo root | only Python + `numpy` + `pynacl` |
+| **`AgenticOS` console script** | after `pip install .` (maturin) | the installed package |
+| **`agenticos(.exe)` native launcher** | after `cargo build -p agenticos --release` (std-only, compiles in seconds) | a Python interpreter with `nlcl` |
+
+`crates/agenticos` is a dependency-free Rust binary: it locates an interpreter
+(`NLCL_PY`, then `python3`/`python`, then Windows' `py -3`), verifies the
+`nlcl` package imports, and hands its arguments to the same CLI — and it
+fails loudly with fix instructions when Python or the package is missing.
+
+## The seven layers of architecture v9.0 (all in this build, all tested)
+
+| Layer | Module | What is real here (and what is NOT claimed) |
+|---|---|---|
+| **L1 — Safety Kernel** (process-isolated, model-checked) | `nlcl/governance/safety_kernel*.py`, `kernel_ipc.py`, `docs/safety_kernel.tla` | a SEPARATE process answering through one signed IPC path — requests are now SIGNED with a per-session client key, the pipe is channel-bound (a request claiming `kernel`/`user:admin` is refused as impersonation), responses are Ed25519-verified, fail-closed on crash/timeout/bad hash; policy matrix (risk A/B/C), resource limits; the exhaustive check explores **8,000 states against an INDEPENDENT hand-transcribed oracle** (a planted bug in the decision function makes it fail — tested). A TLA+ spec ships; TLC/Kani need external toolchains and are NOT part of this repo's green suite. The Rust mirror (`crates/nlcl-core/src/safety_kernel.rs`) is cross-checked against the same table under `#![forbid(unsafe_code)]`. NOT "formally verified" in the Coq/Kani sense, and "unfireable" was marketing — the parent process owns the pipe; what holds is: generated code cannot forge responses (key lives only in the parent), and the kernel's refusals cannot be bypassed through the sanctioned APIs |
+| **L2 — Sparse MoE Brain (research-scale)** | `nlcl/brain/` | a real sparse MoE streaming expert matrices from disk (NVMe tiers) into VRAM/RAM with an online-trained router predictor, tiered LFU+aging cache, double-buffered adaptive prefetch. **~8.4M parameters, NOT trillion-parameter** — it is a working, honest, small-scale demonstration of the A.2 streaming architecture (weights are fixed-seed test matrices, never trained). The reported `prefetch_hit_rate` is PREDICTION quality (routed experts that were in the predicted set: ~0.47 trained, ~0.006 for an adversarial predictor — the causality is tested); p50/p95/p99 come from the A.2 COST MODEL (labeled `accounted_basis: a2-cost-model`) with wall-clock percentiles measured alongside |
+| **L3 — Device Body** | `nlcl/device/` | usb-rea toolset (capture/mark/diff/infer/scaffold/replay), 4-stage driver synthesis with Stage-2 binary escalation (a real byte-level static crypto scanner: SHA-256 K-tables, AES S-box, MD5 init; a `SALT=…` config line is EXTRACTED from the vendor binary — the KDF input is never hardcoded on both sides). Ghidra headless is invoked only when actually installed, and its output is trusted only when the headless run completes. State-as-a-File protocol; HIL harness: mock sensors with real HMAC-SHA256 challenge-response admit or quarantine generated drivers, and **generated drivers execute ONLY in a subprocess runner after a static scan** (`nlcl/device/driver_runner.py`) — never imported into the kernel process. `replay_packet` (the one hardware-touching op) asks the Safety Kernel |
+| **L4 — Tensor Mind** | `nlcl/tensor_mind/` | 4-tensor attention over (B,P,F,T) state, CP decomposition via real ALS, conflict-free Tensor-Coord with bounded strategic waiting, complexity-aware hierarchical decomposition (randomized-SVD rank, label-propagation clusters ≤ 4 agents), task-specific agent factory |
+| **L5 — Simulation & Math** | `nlcl/simmath/` | physics: PyBullet when installed, otherwise a real semi-implicit-Euler integrator (stability-aware substepping); math: SymPy when installed, otherwise a real shunting-yard parser + polynomial expander; results encode as tensors for L4 |
+| **L6 — Autonomous Will** | `nlcl/will/` | memory-augmented pip manager (resolve -> Safety-Kernel gate -> sandbox install -> verify import -> admit/rollback; the live env is never touched directly) and the Automated Oversight loop: signed success criteria, trajectory recording, multi-provider ground truth (agreement required), a rule-based teacher, a rectifier bounded to 3 iterations -> quarantine |
+| **L7 — Glass Box** | `nlcl/glassbox/`, `nlcl/v9.py` | tensor state viewer, unconscious neural trace (circuit activations per decision), Merkle-rooted hash-linked command log; `AgenticOS glass` or `GET /api/v9` render it; `POST /api/v9/run` runs a layer live from the workbench |
+
+The one scenario of v9.0 §4 — *"connect this USB sensor, understand its
+protocol, build the module, simulate its effect"* — is exactly what
+`AgenticOS device` + `AgenticOS sim` do (both device modes included:
+plaintext framing and encrypted challenge-response), with the audit trail in
+the glass box and the HIL harness as the judge.
+
+## What the external review found in v3.0 — and what v3.1 changed
+
+An adversarial review of v3.0 (line-by-line code audit + live probes) found
+a systematic gap between claims and reality. Every finding below is fixed,
+and each fix carries a regression test:
+
+| # | v3.0 finding | v3.1 fix |
+|---|---|---|
+| 1 | **The root of trust was a shipped key** — `"42"*32` in every config: anyone with the repo could forge audit leaves and quorum votes | signing keys are NEVER shipped: boot/installer generate a per-install key in `<home>/secrets/` (0600, atomic write); the banned values are refused at boot (BAD_CONFIG); a CI guard fails any build that reintroduces a shipped key |
+| 2 | **Requests to the kernel were unsigned; the principal was caller-declared** — a live probe claimed `principal="kernel"` and got identity-class ALLOW; `proc_cmd` was injectable | per-session Ed25519 REQUEST signing (unsigned/forged stdin lines get DENY), the pipe is channel-bound to the agent role (impersonation refused before any policy lookup), `proc_cmd` removed from the public API (tests use the loud `for_tests`), and the kernel binary's self-reported code hash must match the client's copy |
+| 3 | **The kernel booted once and was never consulted again** — sandbox, pip, USB, vault never asked it | `nlcl/governance/enforcement.py` wires ONE process-wide gate into dispatcher spawns, pip installs, USB replays and generated-driver execution; a failed kernel boot means fail-closed DENY on every dangerous op, and boot() installs the kernel it started |
+| 4 | **Generated drivers were raw-`exec_module`'d in-process** (comment said "sandboxed"; there was none) | static scan (same rulebook as the vault loader, stricter allow-list for drivers) + subprocess runner (`nlcl.device.driver_runner`); the old entry point now raises; the HIL judge reconstructs the device in the child and returns one JSON verdict |
+| 5 | **Governance was theatrical** — G2/LG2 inputs hardwired to 0.0, admission defaults utility 0→1, audit leaves written with all-pass, quorum double-voted with one node | unmeasured dimensions REJECT fail-closed ("not admitted: unmeasured…"), the audit leaf carries the REAL per-gate verdicts, the autonomous loop takes live measurements (benchmark, nonsense probe, 5-seed determinism), single-node quorum is ONE honest vote, multi-node quorum without peer transport refuses fail-closed |
+| 6 | **Fake metrics** — the token stream was dead input, "hit rate ≥ 0.85" was cache residency (an adversarial predictor passed), p99 came from a cost table | the token drives the routing, hit rate counts predicted-and-routed experts (~0.47 trained; **0.006 adversarial** — causality is asserted in a regression test), accounted latency is labeled `a2-cost-model` with wall-clock percentiles alongside |
+| 7 | **Salt circularity** — the mock device and the scaffolded driver both hardcoded `"static-salt"` (the judge and the accused shared notes) | the KDF salt is EXTRACTED from the vendor binary's config line (`SALT=…`); no line, no salt, HIL fails, device is quarantined — honest failure |
+| 8 | **Degraded mode was broken** — without PyNaCl the kernel crashed (`NameError: hashlib`) and 21 tests failed; the fallback "public key" doubled as the MAC key | the fallback is fixed and DOCUMENTED as a degraded mode: keyed-MAC over the private pipe, `degraded: true` on the card, and risk-class-A capabilities outside the sandbox are denied fail-closed until PyNaCl is installed; the full suite is green in BOTH planes (CI runs both) |
+| 9 | **Dead code + weak tests** — `scan_devices` never wired, one zero-assertion test, a sympy comparison discarded behind `if False`, no CI | `scan_devices` reports the USB inventory in POST; the weak tests assert their claims now; `.github/workflows/ci.yml` runs Python (both crypto planes, 2 OSes), Rust (fmt/clippy/test + `#![forbid(unsafe_code)]` guard) and the shipped-key grep |
 
 ---
 
-## Screenshots
+# NLCL Hybrid AgentOS v2.0 (Brain v6 + UDA + Body + Face + Self)
 
-A look at NLCL's interface and workflow:
+**Version 2.0.0** — the concrete implementation of *NLCL Autonomous AgentOS v6.0 +
+Unified Debug Architecture (UDA)*, extended with the **Glass Box / Embodiment
+Architecture** (the Body: tool registry, dispatcher, capability table, sandbox)
+and the **Live Self-Modifying Environment** (the Self: code vault, loader,
+swap manager, canary router, rollback) plus the OS experience: **hardware
+POST, install-time owner account, login-gated boot, and the Persian Glass Box
+Workbench**.
 
-<table>
-  <tr>
-    <td align="center"><img src="screenshots/Screenshot%202026-11-26%20024554.png" alt="NLCL screenshot 1" width="100%"></td>
-    <td align="center"><img src="screenshots/Screenshot%202026-11-26%20024937.png" alt="NLCL screenshot 2" width="100%"></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="screenshots/Screenshot%202026-11-26%20025356.png" alt="NLCL screenshot 3" width="100%"></td>
-    <td align="center"><img src="screenshots/Screenshot%202026-11-26%20025433.png" alt="NLCL screenshot 4" width="100%"></td>
-  </tr>
-</table>
+> Guiding rule: **Rust owns execution and cryptographic invariants; Python owns policy,
+> learning, and diagnosis.** Every Rust↔Python boundary is explicit, signed, and versioned.
+> v2.0 adds: **the system may change itself, but never without a witness.**
 
-## What NLCL does
-
-```text
- natural-language instruction
-        │
-        ▼
- semantic tokens and candidate interpretations
-        │        ┌──────────────────────────────────────────────┐
-        ▼        │  three-level invariance gate (runtime)        │
- dry-run against a persistent state ──►  L1 gate · L2 discovery │
-        │        │  L3 constrained self-modification            │
-        ▼        └──────────────────────────────────────────────┘
- universal intermediate representation (IR)
-        │
-        ▼
- domain-specific code generation  ──►  build · run · simulate
-```
-
-The core runs **offline, stdlib + numpy only**. English instructions are
-handled by the offline parser; optional language-model backends can help
-with non-Latin input, interpretation, and code repair.
-
-## Capability map
-
-| Capability | One-liner | Where |
+| Layer | Language | Why |
 |---|---|---|
-| Invariance gate | Every state-changing op is measured against the discovered invariant subspace before it lands | [Three-level autonomy](#three-level-autonomy-layer-invariance) |
-| Autonomous Research Loop | Unknown words are *researched* (L1–L4 web sources, E1–E4 evidence grading) and grown through the same gates | [v3.1](#the-autonomous-research-loop-v31) |
-| Parallel tensor thinking | Sentences are a flow of tensor buffers; hypotheses think in parallel branches; new domains are synthesized from researched code | [v4.0](#the-parallel-tensorbuffer-autonomous-architecture-v40--v41) |
-| Live thinking | The parallel reasoning is streamed to your terminal *and* your browser in real time | [v4.1](#v41--the-data-pipeline-domain-expansion-live-thinking) |
-| Data pipeline | The locked corpus becomes a factory of *measured, quality-screened* synthetic training pairs | [v4.1](#v41--the-data-pipeline-domain-expansion-live-thinking) |
-| Hardware self-tuning | The stack detects CPU/RAM/GPU and re-tunes itself — weak laptop or GPU workstation, no config files | [v4.0](#the-parallel-tensorbuffer-autonomous-architecture-v40--v41) |
-| Multi-domain codegen | 9 shipped domains + autonomously synthesized new ones | [Domains](#code-generation-domains) |
+| Kernel hot paths (bus, state store, registry, scheduler) | Rust | deterministic, no GIL |
+| Governance (gates G1–G4/LG1–LG4, quorum, audit chain) | Rust | auditable, low-latency |
+| Language Safety Path | Python | `_parse_core` (vendored v5.3, byte-for-byte) + gates |
+| Evolution Plane (swarm, generator, distillation) | Python | policy and learning |
+| UDA debuggers (15) | Python | flexible diagnosis |
 
-## Quick start
+## Build & run
 
 ```bash
-python -m nlcl                                   # live session: the full autonomous stack (default)
-python -m nlcl examples/game.nl --run            # HTML5 game, headless simulation
-python -m nlcl examples/os_backup.nl --run       # one bash/zsh/sh/PowerShell/cmd script from English
-python -m nlcl examples/cpp_tank.nl --run        # compiles with g++ and runs the binary
-python -m nlcl examples/python_signal.nl --run   # pure-Python system, simulated
-python -m nlcl examples/smart_greenhouse.nl --build
-python -m unittest discover -s tests             # the full test suite
+# 1. Rust toolchain (if not present) — https://rustup.rs
+# 2. Python side: create + activate a virtualenv first.  The make recipes
+#    then self-heal: they install whatever they need (maturin, pytest,
+#    pynacl) into the ACTIVE interpreter and call every tool as
+#    `python -m ...`, so "make (e=2): maturin not found" cannot happen
+#    while the venv is active — even in a brand-new venv.
+python -m venv .venv
+source .venv/bin/activate   # Windows PowerShell: .venv\Scripts\Activate.ps1
+
+# 3. Build the Rust core + bindings (module `nlcl_rust`)
+make build-rust          # cargo build --release --workspace
+make build-py            # pip install maturin (into the venv) + maturin develop --release
+
+# 4. Tests
+make test-rust           # 44 tests: bus, store, audit, gates, quorum, tensor,
+                         # determinism + the safety-kernel mirror cross-check
+make test-py             # 241 passed (+8 env-dependent skips): language path,
+                         # boot, kernel, evolution, governance, UDA, e2e,
+                         # accounts, hardware, tools, vault, live, workbench,
+                         # forge + the v9.0 layers — GREEN IN BOTH CRYPTO
+                         # PLANES: with pynacl AND without it (the pure-
+                         # Python Ed25519 fallback), which CI runs on 2 OSes
+
+# 5. The OS experience (v2.0)
+python -m nlcl install   # create the owner account (username + password, asked at install)
+python -m nlcl boot       # POST (reads the real hardware) + LOGIN + autonomous cycle
+python -m nlcl web        # the Glass Box Workbench (4-pane, SSE, same login) on :8765
+
+# 6. The classics
+python -m nlcl                     # interactive session (profile mid, tools attached)
+python -m nlcl self-test           # cross-plane self check
+python -m nlcl benchmark           # graded silent-error benchmark
+python -m nlcl parse FILE.nl       # parse a file of NL commands
 ```
 
-A short interactive example:
+Inside the session: `:hw` (real hardware POST), `:tools` (registered body),
+`:vault` (the live self), `:forge <sentence>` (build a NEW tool from ONE
+English sentence — through the vault, the same 8 gates and the same canary,
+then `:call forge.<tool> <text>` runs it in its own OS process),
+`:agent` (the Blueprint Agent — it picks the goal itself, `:agent run`, then
+`:agent like|dislike [why]` answers the ninth gate),
+`:think lidar`, `:evolve-live`, `:debug list`, `:quit`.
 
-```text
-> create an object
-System: What kind of object would you like to create? (game / python / embedded / ...)
-? a game object
-  created game object 'object'
-System: What properties should object have? (e.g. health, speed, movable, ...)
-> give it 100 health, make it movable, and add collision detection
-  object: {health: 100}
-  object: {movable: True}
-  object: {collision: True}
-> when health drops below 1, destroy it
-> build it
+Note (v2.1): the Makefile uses `>` as the recipe prefix (`.RECIPEPREFIX`),
+so it can never break from TAB/space confusion on Windows.
+
+**Example — the system builds its own tool, end to end:**
+
+```
+> :forge build a tool called shouter that shouts text in uppercase now
+  intent: shouter [upper]
+  vault:   tools/shouter_v1.py (+ tools/test_shouter_v1.py)
+  gate:    static / unit.tests / G1..G4 / LG1..LG4 / shadow.exec — all PASS
+  governance: admitted (risk B, token ...)
+  canary:  {proposal: ..., weight: 0.05, window_s: 0.3}
+  outcome: promoted
+  body:    forge.shouter registered (capability tool.forge.shouter)
+  sample:  forge.shouter('abc') -> 'ABC'
+> :call forge.shouter hello world
+  {"tool": "shouter", "output": "HELLO WORLD"}
 ```
 
-The same state in NLCL's IR:
+**No Rust toolchain?** The system still runs: `nlcl/kernel/_rust.py` falls back to the
+pure-Python plane (`nlcl/_py_fallback`) with the same class APIs, REAL Ed25519
+(PyNaCl when installed; a self-tested pure-Python implementation verified against
+the RFC 8032 vector otherwise — no third-party dependency needed), and the same
+fail-closed rules. `python -c "from nlcl.kernel._rust import backend; print(backend())"`
+tells you which backend is active.
 
-```text
-CREATE(domain=GAME, type=object, properties={"health": 100, "movable": true, "collision": true})
-BEHAVIOR(target=hero, behavior={"on": "update", "if": "health < 1", "do": [{"op": "destroy"}]})
-CONNECT(target=temp, dst=monitor, via=http, properties={"fields": ["temperature"], "interval_ms": 2000})
+## v2.4 — the Blueprint Agent: creative autonomy, human approval (G9)
+
+The human does not decide what to build next — **the agent does**.  It looks at
+the world (state, the sentences you typed, the tool families that exist, the
+like/dislike memory it has earned), writes its plan down FIRST as a signed
+blueprint, executes through the SAME 8 gates and canary (zero bypass power),
+verifies the new tool live, shows you exactly what it did, and then waits for
+the one answer only a human can give:
+
+```
+> :agent run
+  agent: goal "build a tool that decodes base64 text"
+    why:    a tool family you do not have yet
+    plan:   2 steps, B — live.tool: same gates, same canary, same registry, digest d18fb2798d01101c
+    verify: static + unit.tests + G1-G4 + LG1-LG4 + governance admission + canary + live sample
+    step 1: forge build a tool that decodes base64 text — promoted (11/11 gates, canary closed)
+            vault: tools/base64_decoder_v1.py (+ tools/test_base64_decoder_v1.py)
+    verify: forge.base64_decoder('aGVsbG8=') -> 'hello'
+    spent:  1 step(s), 0.58s, budget 3, promoted 1
+    state:  AWAITING YOUR APPROVAL — the ninth gate (G9.human_approval)
+  > :agent dislike I already have one
+    human:  DISLIKED — I already have one
+    rolled back: tool.base64_decoder
+    learned: this family is deprioritised; the vault file stays archived as evidence
 ```
 
-## Command line
+`like` records the preference and reinforces that family in future goals;
+`dislike` rolls every promoted step back through the real rollback controller
+(the vault file is archived as evidence, never deleted) and the family is
+stepped away from.  The like/dislike memory persists on disk
+(`<home>/agent/approvals.json`) across restarts — it is not RAM.
 
-Everything is reachable from `python -m nlcl`; the classic
-`python -m nlcl.<module>` forms still work and are equivalent.
+On the workbench (`python -m nlcl web`): pane ③ carries the agent panel —
+one button ("بگذار خودش کار کند"), the live report with every gate line, and
+the like/dislike buttons with a feedback field.  Endpoints: `GET /api/agent/status`,
+`POST /api/agent/run`, `POST /api/agent/approve` (login-gated like every mutation).
 
-```bash
-python -m nlcl                                   # interactive session (live autonomous stack)
-python -m nlcl script.nl [--build|--run]         # run a script of instructions (add --autonomy to gate it)
-python -m nlcl -c "create a python dashboard"    # one or more instructions (repeatable)
-python -m nlcl --profile low|mid|high|max        # pin a hardware tier instead of auto-detect
-python -m nlcl --sandbox                          # research runs, gates tested, commits blocked
+**The ten architecture limitations, absorbed as design features** (the honest,
+deterministic, offline version — no neural net is needed to be creative here):
 
-python -m nlcl concept "please spin up a game villain called gafolog"   # graph recognizer (offline)
-python -m nlcl agent graph|recognize|cycle|selfrepair|rollback|selftest|demo|status
-python -m nlcl selftest                          # domain-level self-test (5 pre-registered families)
-python -m nlcl auto status|plan|cycle|agent|selfrepair|bench|rollback|diagnose|schedule
-python -m nlcl bench [--backend off|auto] [--quick] [--sample N]        # reproducible benchmark
-python -m nlcl bench lockbox                     # re-pin the test-split digest
-python -m nlcl invariance                        # the full invariance benchmark
-```
-
-Inside the interactive session the same tools are available as
-`:concept <sentence>`, `:agent <cmd>`, `:selftest`, `:bench [options]`,
-`:auto <cmd>`.
-
-## Architecture
-
-NLCL combines three vocabulary mechanisms:
-
-| Mechanism | Description |
-|---|---|
-| Atomic tokens | Core operations such as `CREATE`, `DELETE`, and `CONNECT` (`nlcl/tokens.py`) |
-| Composite tokens | Ordered patterns that combine tokens into higher-level operations |
-| Adaptive vocabulary | Teach aliases and define commands; definitions are dry-run against a copy of the state before acceptance |
-
-| Component | Location | Role |
+| # | limitation (v8.0/NIA) | this build's countermeasure |
 |---|---|---|
-| Parser | `nlcl/parser.py` | Offline English rule parser |
-| Grammar graph | `nlcl/grammar.py` | Vocabulary + rule-graph fallback for phrasings the frames miss (docs/GRAMMAR.md) |
-| Autonomous agent | `nlcl/agent.py` | Word/sentence graphs, APL detection keys, sentence generator, beam search, gated self-repair (docs/AGENT.md) |
-| IR and interpreter | `nlcl/ir.py`, `nlcl/interpreter.py` | State, operations, and interpretation |
-| Knowledge base | `nlcl/kb/`, `nlcl/knowledge.py` | Ontology, reliability, and learned facts |
-| Learning and weighting | `nlcl/learn.py`, `nlcl/weights.py` | Learn rewrite rules and calibrate confidence |
-| Modules | `nlcl/modules/` | Domain-specific generators and tools |
-| Terminal | `nlcl/shell.py` | Interpret terminal requests and verify command effects in a sandbox |
-| Benchmark | `nlcl/bench/` | Reproducible evaluation suites |
-| Autonomy layer | `nlcl/autonomy/` | Invariance gate, Schur/Krylov restructuring, constrained self-modification, autonomous research, parallel tensor architecture (docs/INVARIANCE.md) |
+| 1 | neural black box | none: every decision is a written blueprint + reason |
+| 2 | calibration failure | transparent confidence; below the floor it ASKS (`:agent run` shows candidates instead of acting) |
+| 3 | adversarial input | goals come from the LOCKED blueprint table; free text is parsed, never executed |
+| 4 | unseen bias | like/dislike per family in the persistent ledger; disliked families are down-scored, not hidden |
+| 5 | unreliable world model | no imagination: REAL gates + canary + a live tool call — evidence replaces prediction |
+| 6 | fallible safety critic | the critic IS the eight gates + governance; the agent cannot bypass them |
+| 7 | catastrophic forgetting | the approval ledger persists on disk and is consulted before every run |
+| 8 | cost & energy | bounded budget: at most N forge steps per run, all accounted in the report |
+| 9 | core trust | the same signed vault + audit chain; no privileged path |
+| 10 | human approval | the NINTH gate (G9.human_approval): like / dislike, recorded forever, rolled back on dislike |
 
-The interpreter applies operations to a persistent state and asks for
-clarification when it cannot confidently determine the intended domain or
-operation. The knowledge base stores ontology, learned reliability, safety
-rules, and learned vocabulary. The weighting model uses measurable
-interpretation features to estimate confidence; `:why` explains a score.
+v2.4 also fixes the Windows 2.2 bug structurally: the unit gate now probes
+pytest with `find_spec` in the active interpreter BEFORE running it (never by
+parsing an OS-specific error message), so a fresh venv without pytest goes
+straight to the dependency-free built-in runner — verified end to end in a
+pytest-less venv (`scripts/verify_no_pytest_venv.py`): the agent promotes,
+the unit gate reads `minitest: 4 passed (built-in runner)`, dislike rolls back.
 
-### Three-level autonomy layer (invariance)
+## Repository layout
 
-Built into the `nlcl` package itself (`nlcl/autonomy/`) — no separate add-on
-to install or invoke. It makes autonomy measurable instead of anecdotal:
-
-* **Level 1 — runtime gate**: rejects operations leaking out of the
-  discovered invariant subspace (InvRes 0.0195 → 0.0 at a 3.5% rejection rate);
-* **Level 2 — discovery**: invariant-subspace discovery via ordered Schur
-  decomposition with a Krylov fallback;
-* **Level 3 — constrained self-modification**: projected gradient descent
-  under intent-preservation budgets.
-
-The syntactic type system, the invariance transparency matrix and the full
-benchmark ship in the same package. `python -m nlcl` boots the live
-architecture by default.
-
-```bash
-python -m nlcl                # live three-level gate (default interactive session)
-python -m nlcl --no-autonomy  # plain session without the gate
-python -m nlcl invariance     # full benchmark; 'selftest' for a quick check
+```
+nlcl-hybrid/
+├── Cargo.toml / crates/nlcl-core       # Rust core: bus, state store, audit chain,
+│                                       # gate service, quorum (PBFT+Raft), scheduler,
+│                                       # registry, tensor buffer, determinism, debug bus
+├── crates/nlcl-bindings                # PyO3 module `nlcl_rust`
+├── nlcl/                               # Python package
+│   ├── boot/                           # bootloader, config, audit replay, recovery
+│   ├── kernel/                         # lifecycle, health, security, observability, _rust
+│   ├── language_path/                  # vendored v5.3 engine + facades + pipeline
+│   ├── evolution/                      # goals, swarm, sandbox, skills, distillation, loop
+│   ├── governance/                     # gates wiring, risk, verifier, BRB, meta-testing
+│   ├── cross_cutting/                  # 19 policy modules
+│   ├── debug/                          # UDA: trace bus, orchestrator, 15 debuggers
+│   ├── _py_fallback/                   # pure-Python mirror of nlcl_rust
+│   └── shared/                         # models, constants
+├── tests/python/                       # 7 test files per the blueprint §9.2
+├── tests/rust/                         # see crates/nlcl-core/tests (cargo layout)
+└── docs/                               # the implementation blueprint + architecture doc
 ```
 
-### The Autonomous Research Loop (v3.1)
+## The sentence pipeline (Language Safety Path)
 
-The four-ring Autonomous Research Loop (ARL, `nlcl/autonomy/research/`) sits
-between the Token Tensor Model and the Level-1 gate, and turns every unknown
-word into a governed learning event — a sandboxed preprocessor, not a plugin:
-
-| Ring | Module | What it does |
-|---|---|---|
-| 1 | `planner.py` | Hypothesis generation (morphology + sentence context + demoted failures), metacognitive source routing, query expansion, API budget |
-| 2 | `retriever.py` | The L1–L4 source matrix (dictionaryapi/wiktionary/wordnet → wikipedia/datamuse → stackoverflow/github → open-web deep fetch), autonomous failover, the deep-fetch mandate (a snippet is never evidence) |
-| 3 | `distiller.py` | E1–E4 evidence grading, vector conflict resolution against live domain centroids, POS verdict |
-| 4 | `reflexive_loop.py` | Failure diagnosis and self-healing: wrong POS → re-plan; aggressive mapping → parse-level downgrade; locked rule → abort; 3 failures → negative sample |
-
-Everything the rings bring home is committed only through the four
-invariance gates, tested on a **shadow stack** (a snapshot of the live rule
-state — a refused growth never touches the session): G3 locked rules, G4
-utility (the grown rules must parse the triggering sentence), G1 anchor
-replay + G2 model integrity on the rebuilt stack, then an atomic commit with
-full provenance into the growth ledger (`~/.nlcl/growth.json`), the
-metacognitive memory (`~/.nlcl/meta_memory.json`) and the audit trail
-(`~/.nlcl/research_log.jsonl`).
-
-### The Parallel Tensor-Buffer Autonomous Architecture (v4.0 + v4.1)
-
-v4.0 turns the input into a **flow of tensor states** and makes thinking
-**parallel**; v4.1 adds the research layer on top — the data pipeline, the
-multi-domain synthesis engine, and live thinking transparency. All of it
-lives in `nlcl/autonomy/v4/` and boots inside `python -m nlcl` — no plugins.
-
-| Part | Module | What it does |
-|---|---|---|
-| TBSM | `tensor_buffer.py` | Sentences as overlapping **Tensor Buffers** (`D_s × D_m × E`: grammar tokens × content words × entity slots); buffer-to-buffer transitions by `einsum` contraction with a fitted operator (kept a contraction); OOV **localized to the exact window**; per-buffer energies; trajectory residual vs the pattern subspace |
-| PRO | `parallel_orchestrator.py` | The **Parallel Reasoning Orchestrator**: every POS hypothesis gets its own branch (retrieval + distillation run concurrently); unsupported branches are pruned with the honest reason; the winning branch commits through the same shadow-stack gates — *v4.0 parallelizes the thinking, never the safety* |
-| DSE | `domain_synthesizer.py` | The **Domain Synthesis Engine**: researches a domain's code (web, or the baked seed), parses the Python ASTs in a parallel pool, extracts classes/attrs/methods, keeps patterns seen in ≥ 2 files, gates (core replay + own-probe) and **registers a brand-new domain module** — `:synthesize robotics blockchain bioinformatics`, then `create a blockchain block called b with nonce 3` works |
-| HW | `hardware.py` | The **hardware profiler**: detects CPU/RAM/GPU of *this* machine, derives the capability tier (`low/mid/high/max`) and self-tunes the whole stack (research workers, deep-fetch pages, token rank, refit epochs, buffer window, data-pipeline budget, network wall budget). A weak machine throttles itself to the sequential v3.1 loop; a strong one thinks in full parallel |
-
-#### v4.1 — the Data Pipeline, Domain Expansion, Live Thinking
-
-* **`:data run`** — the locked corpus becomes a factory of *measured*,
-  quality-screened synthetic training pairs: deterministic transforms
-  (rename / value / paraphrase / prop / graft), labels dry-run **measured
-  through the interpreter** (never invented), four quality gates
-  (parse · label · signature dedup · diversity cap), and a K-fold-CV
-  recipe/seed selection over the train split only — the test split is
-  touched by exactly one final scoring pass. The honest measured result at
-  this corpus scale: quality-screened two-step compositions stabilize the
-  token model (seed-variance −40%), naive augmentation *hurts*, and the CV
-  gate correctly refuses non-validating recipes while still upgrading the
-  live model through seed selection alone (0.7701 → 0.8072 held-out
-  cosine in the recorded run).
-* **`:thinklive <word>`** — the parallel branches spawn, land evidence,
-  prune and commit, printed in the terminal **while they happen**.
-* **`:thinkweb [port]`** — the same events streamed to any browser on the
-  machine: one self-contained HTML page over stdlib Server-Sent Events,
-  zero dependencies, fully offline, localhost only (`:thinkweb off` stops
-  it). The page shows branch cards, evidence grades and sources,
-  strike-through pruning, the selected winner and the gate verdict in
-  real time.
-* **`:synthesize a b c ...`** — several domains synthesized **concurrently**,
-  each through its own full gated ring (offline seed domains: robotics,
-  audio, blockchain, bioinformatics; recorded batch: 3/3 registered in
-  0.04 s).
-
-```bash
-python -m nlcl                          # v4.1 is the live default
-python -m nlcl --profile low|mid|high|max
-NLCL_PROFILE=low NLCL_WORKERS=2 python -m nlcl      # env overrides
+```
+sentence → semantic gate (classify / rule core / rescue / finalize — v5.3)
+        → Confidence Gate ─ RULE_CONFIDENT → weights → execute
+              │ doubt (no ops / errors / unknown words / low weight)
+              ▼ LLM_REQUIRED
+        → LLM translator (schema + vocabulary lock, temp 0, seed 42)
+        → LAG1 determinism → validation + ONE repair → LAG2
+        → LAG3 semantic safety → LAG4 shadow execution → execute
+        → distillation proposal → D1/D2/D3 → learned offline rule
 ```
 
-Inside the session: `:hw`, `:profile <tier>`, `:buffer <sentence>`,
-`:think <word>`, `:thinklive <word>`, `:thinkweb [port]`, `:data run`,
-`:synthesize <domain> [...]`.
+Every refusal lands in `failures.jsonl`; `python -m nlcl train` replays them as
+must-not-execute guards. The graded held-out benchmark measures the silent
+error rate (see `python -m nlcl benchmark`).
 
-## Code-generation domains
+## v2.0 — the Body, the Self, and the OS experience
 
-| Domain | Example output | Free tools and runtimes |
-|---|---|---|
-| `app` | Tkinter desktop app, packaging scripts, installable PWA | CPython, PyInstaller, browser |
-| `python` | Objects, services, hubs, and bridges | CPython |
-| `game` | Unity C#, Godot GDScript, HTML5 preview | Unity Personal, Godot, browser |
-| `embedded` | Arduino C++, MicroPython, PlatformIO projects | Arduino IDE, PlatformIO, Wokwi |
-| `hardware` | Verilog RTL, testbench, synthesis scripts | Icarus Verilog, GTKWave, Yosys |
-| `cpp` | C++17 classes, main loop, channels, CMake | g++, Clang, MSVC Build Tools |
-| `os` | One script per platform: bash, zsh, POSIX sh, PowerShell, cmd | the shells themselves (`--run` syntax-checks the POSIX ones for free) |
-| `3d` | Three.js digital twin and Blender script | Browser, Blender |
-| `cad` | OpenSCAD parts and CadQuery models | OpenSCAD, CadQuery, FreeCAD |
-
-Modules are plugins: a module in `nlcl/modules/` that provides a `MODULE` can
-add a domain — or the DSE synthesizes one at runtime. Different domain
-entities can be connected with channel contracts such as HTTP, MQTT, serial,
-SPI, or I²C. A composed system can include `system.json` and a `SYSTEM.md`
-guide.
-
-## Example instructions
-
-The offline parser supports common instruction patterns, including:
-
-```text
-create 3 enemies with health 30 and color red
-create a platform called floor at position 0, 0
-create a state machine called door with states closed, open and locked
-make wheel a child of robot
-hero's speed should be 9
-when hero touches gold, increase hero score by 10 and destroy gold
-every 3 seconds, if state is red, set state to green
+```
+NLCL v2.0 boot
+  POST       → the real machine is read (CPU, RAM, disks, NICs, OS, toolchains)
+  INSTALL    → python -m nlcl install asks the owner's username + password
+               (PBKDF2-HMAC-SHA256 verifier, lockout after 5 fails — never stored)
+  LOGIN      → every boot and every workbench session requires the account
+  BODY       → tool registry registers ONLY what can run (environment-aware);
+               RUN/BUILD/FIX in the language dispatch REAL tools, sandboxed
+               and capability-gated, audited on the signed chain
+  SELF       → the Code Vault (~/.nlcl/evolved) is the only writable code path;
+               watcher → loader (static + unit + G1–G4 + LG1–LG4 + shadow
+               exec on a state clone) → swap manager → 5% canary → promote or
+               automatic rollback; agents run in isolated OS processes.
+               Unit gates are self-healing: if the active interpreter has no
+               pytest, the shipped tests still run under the built-in
+               runner (`python -m nlcl.live.minitest`) — a fresh venv can
+               never fail a gate for an environmental reason
+  FACE       → python -m nlcl web — four-pane Persian workbench (conversation,
+               live trace via SSE, vault/code, state) with login and the
+               human's Promote/Rollback buttons — plus the forge panel:
+               one English sentence in the browser, the same 8 gates +
+               canary, then call your tool from the page (POST /api/forge,
+               /api/forge/call, GET /api/forge/blueprints)
 ```
 
-It is a rule-based prototype, not a general natural-language understanding
-system: it supports common sentence forms rather than all of English.
+`"run it"` is real now: after `create an object game`, the dispatcher resolves
+RUN → `domain.run`, generates real Unity/Godot/HTML5 artefacts under
+`.nlcl/build/game` and simulates them. A missing toolchain produces a
+structured, honest refusal with a suggestion — never a silent failure.
 
-## Optional language-model backends
+See `docs/BOOTABLE.md` for the bootable-ISO path (busybox+Python live image
+that boots straight into `nlcl boot`), and the honest limitations below.
 
-Backends are optional. Without a configured backend the offline English
-parser still works; a backend can be used for non-Latin input, online
-interpretation, and assisted code fixes.
+## Honest limitations (from the blueprint §10, kept true here)
 
-| Backend | Environment variable |
-|---|---|
-| Ollama | local configuration |
-| Groq | `GROQ_API_KEY` |
-| Gemini | `GEMINI_API_KEY` |
-| OpenRouter | `OPENROUTER_API_KEY` |
-| Cerebras | `CEREBRAS_API_KEY` |
-| Mistral | `MISTRAL_API_KEY` |
-| Hugging Face | `HF_TOKEN` |
-| GitHub Models | `GITHUB_TOKEN` |
+1. PBFT is vote-collection + threshold, not the full 3-phase protocol.
+2. The Generator Brain ships with the deterministic offline generator; LLM
+   backends are attachable (groq/gemini/openrouter/ollama via the vendored
+   v5.3 llm module).
+3. Multi-modal tensors: the shape is ready, encoders are not implemented.
+4. The RT scheduler is the RM admission test only.
+5. TLA+ verification is a Python bridge; models are deployment-specific.
+6. The tensor bridge copies; zero-copy DLPack is an optimization for later.
 
-The first available backend is selected automatically. Set a model with
-`NLCL_<NAME>_MODEL` (for example `NLCL_GROQ_MODEL`) or inspect the
-configuration with `:backend status`. Backend availability and free-tier
-limits depend on the provider.
+Additionally (documented deviations from the blueprint, all fixes of latent
+issues): the blueprint's `Cargo.toml` had a duplicate `blake3` key and missing
+`chrono`/`base64` deps; `dlpack.rs` imported pyo3 inside nlcl-core (it lives in
+the bindings crate now); the audit chain persists each leaf's Ed25519
+signature (the blueprint signed but discarded it, which cannot be re-verified);
+the tensor transition's spectral projection uses power iteration (the
+blueprint's ndarray SVD would need LAPACK).
 
-## Terminal assistance and safety
+## v2.0 honest limitations (kept in the same spirit)
 
-NLCL can interpret requests such as listing files, copying or renaming
-files, and searching project contents. The terminal suite compares
-generated command effects with a reference operation in a sandbox.
-File-changing operations are designed to require confirmation and show
-proposed changes before they are applied.
-
-Code diagnostics can use installed tools such as Python, Node.js, C/C++
-compilers, Icarus Verilog, Verilator, OpenSCAD, and Godot. Online code
-repair requires a configured language-model backend; without one, `:check`
-can still diagnose issues.
-
-## Benchmark results
-
-Reproducible run of `python -m nlcl.bench` (offline, this code, 2026-12-02;
-test split locked, sha256 `a8639957471c`); a result counts as correct when it
-produces the same resulting system state as the canonical instruction.
-
-| Metric | Untrained | Trained |
-|---|---:|---:|
-| Interpretation accuracy | 73.65% | 76.05% |
-| Silent error rate | 24.46% | 13.04% |
-| Precision when executing | 73.21% | 84.11% |
-| Out-of-scope ("nonsense") inputs refused | 1/17 | 13/17 |
-| Calibration error (ECE, lower is better) | 0.2089 | 0.0994 |
-| AUROC for separating right from wrong | 0.8685 | 0.8651 |
-| Median latency per sentence | 0.79 ms | 1.05 ms |
-| Terminal: same file-system effect as the meant command | — | 62.16% |
-| Terminal: bash + PowerShell verified in a sandbox | — | 21/46 |
-| Terminal: unconfirmed destructive file actions | — | 0 |
-| Identical interpretation on repeated runs | 184/184 | 184/184 |
-
-### Learning curve
-
-| Training paraphrases per intent (`k`) | Accuracy | Silent errors | Out-of-scope refused | ECE |
-|---:|---:|---:|---:|---:|
-| 0 | 73.65% | 24.46% | 1/17 | 0.2089 |
-| 1 | 73.65% | 16.30% | 12/17 | 0.1435 |
-| 2 | 74.25% | 13.59% | 13/17 | 0.1132 |
-| 3 | 75.45% | 13.59% | 13/17 | 0.0894 |
-
-### Provenance of these numbers (read this before quoting them)
-
-The lexicon and phrasing rewrites that lifted accuracy from 58.08% (report of
-2026-11-23, before the rewrites) to 73.65% were developed while the corpus
-test sentences were visible. A per-sentence audit of the change found 30 of
-the newly-passing sentences are literal entries of the test split matched by
-the new rewrite rules — i.e. **the headline accuracy is corpus coverage after
-fitting to the held-out set, not a held-out generalization estimate**. The
-pre-rewrite measurement (58.08% / 59.88% on the same 184 sentences) is the
-more honest baseline; treat everything between the two as fitting, and
-expect real-world paraphrases from other authors to score below it.
-
-To keep this from happening again, the evaluation is now locked:
-
-* `bench/lockbox.txt` pins a sha256 over every held-out sentence;
-  `python -m nlcl.bench` verifies it before every run and refuses to report
-  on an edited split (re-pin with `python -m nlcl.bench lockbox` only for
-  intentional corpus changes, and say so in the report).
-* the autopilot (`nlcl/autopilot.py: core_rows`) refuses the test split and
-  gates on training paraphrases (development data) only, so it can no longer
-  raise the published number without a real improvement.
-* `tests/test_regressions.py` runs every file in `examples/` through the
-  parser: the flagship game example once shipped with a rewrite that turned
-  "when health drops below 1" into a made-up property `health_drop < 1` and
-  destroyed the hero at t=0, while the whole test suite stayed green.
-
-These are prototype benchmark results on a small, author-created corpus.
-They do not establish broad real-world performance; the comparison a real
-product needs (sentences written by people who never saw the parser) has not
-been run yet. See the [pre-registered hypotheses](bench/HYPOTHESES.md),
-[benchmark report](bench/results/report.md) and
-[machine-readable results](bench/results/results.json) for methodology and
-full details.
-
-```bash
-python -m nlcl.bench --backend off     # offline benchmark
-python -m nlcl.bench --backend auto    # language-model comparisons (needs a backend)
-```
-
-## The autonomous agent layer
-
-`nlcl/agent.py` (docs/AGENT.md) is the project's autonomous layer. It
-replaced the retired torch concept transformer with a **deterministic
-word/sentence graph**, and added the capabilities the developer asked for:
-
-* **graphs words and sentences** — a word graph (every known word, its class
-  and meaning) and a sentence-transition graph learned from the TRAIN split
-  only;
-* **generates sentences** — labelled training sentences are *generated* by
-  walking the graph (the generator the autopilot trains from), plus SOLVE
-  questions from the **APL detection keys** (`nlcl/kb/apl_keys.tsv`:
-  sum → `+/v`, average → `(+/v)÷⍴v`, iota → `⍳n`, …), every key dry-run
-  validated against the array kernel and refused if it would collide with a
-  command word;
-* **predicts its own paths and searches** — candidate actions are scored by
-  dry-run measurement (the agent *simulates* each path before taking it),
-  searched with beam search, and gated exactly like the autopilot;
-* **applies the best path to itself** — its rules as before, and its own
-  Python code through a test-gated self-repair pipeline (`:auto selfrepair`):
-  a patch is applied on a copy first, committed only if the unit suite goes
-  green there, atomically, backed up, and rollback-able (`:auto rollback
-  code`);
-* **safe auto-approve** — `Session(auto_yes=True)` is the default (vocabulary,
-  teaches and fixes apply without a confirmation round), while destructive
-  file-system intents keep their confirmation gate regardless. `--confirm`
-  restores the asking behaviour.
-
-```bash
-python -m nlcl agent graph
-python -m nlcl concept "please spin up a game villain called gafolog"
-python -m nlcl agent selftest
-```
-
-## REPL commands
-
-Native session commands include `:help`, `:show`, `:ir`, `:trace on`,
-`:build`, `:run`, `:undo`, `:domains`, `:vocab`, `:teach <word> <TOKEN>`,
-`:backend status`, and `:quit`. The autonomy layer adds:
-
-| Command | What you see |
-|---|---|
-| `:pattern` `:metrics` `:history` `:state` | the invariant subset, the counters, the op history, the live world |
-| `:growth` `:lookup <word>` `:forget <word>` | words learned from the web — and one researched right now |
-| `:audit <word>` `:meta` `:sources` | the full research provenance trail, source reliability, the L1–L4 matrix |
-| `:research on\|off` `:sandbox on\|off` | toggle open-world research; block live commits |
-| `:hw` `:profile low\|mid\|high\|max` | the detected device, the applied self-tuning, a re-tune |
-| `:buffer <sentence>` | the tensor-buffer trajectory: windows, OOV localization, energies |
-| `:think <word>` | the parallel branches' full reasoning report |
-| `:thinklive <word>` | the same, streamed live into the terminal as it happens |
-| `:thinkweb [port]` | the same, streamed live into your browser (offline SSE; `off` stops it) |
-| `:data run` | the synthetic data pipeline: compose → measure → screen → CV-select → refit |
-| `:synthesize <domain> [...]` | synthesize new domain modules, several at once, in parallel |
-
-## Limitations
-
-- The offline parser covers common English patterns, not unrestricted natural language.
-- Persian and other non-Latin input require an online backend.
-- Generated code is a starting point, not a verified production product. Toolchains may be needed to build or simulate non-Python targets.
-- Online interpretation and code repair depend on the selected model, provider availability, and API limits.
-- The benchmark is small and was created by the project author; its results should be treated as preliminary.
-- Dedicated hardware for semantic operations is outside the scope of this software prototype.
-- The v4.1 data pipeline's measured effect at the current corpus scale is stabilization (variance −40%), not an accuracy jump; the honest numbers are in the report.
-
-## Credits and license
-
-The concept and design goals are by M. M. Shamshiri (2019); see
-[PROPOSAL.md](PROPOSAL.md). The prototype was developed with assistance from
-Claude through Claude Code. This does not imply endorsement by Anthropic.
-
-Released under the [MIT License](LICENSE).
+1. **Agents run as isolated OS processes, not subinterpreters.** The LSME
+doc prefers Python 3.12+ subinterpreters; the package supports 3.10+ on every
+OS, so the honest portable isolation is process-per-agent (same protocol,
+same lifecycle, same crash isolation).
+2. **The sandbox is subprocess-level by default.** Container isolation only
+activates when docker/podman is present and the policy demands it; OS-level
+network allowlist enforcement inside the subprocess sandbox is policy-checked
+in code, not kernel-enforced.
+3. **"Bootable" is a live-ISO path, not a from-scratch kernel.**
+`scripts/build_bootable_iso.sh` builds a busybox+Python image that boots into
+`nlcl boot` on real hardware (see `docs/BOOTABLE.md`); the OS experience
+(POST + install + login + REPL) is the same everywhere.
+4. **The workbench is single-writer per session** (LSME limitation 7, kept).
+5. **The Rust core is not hot-swapped** (LSME limitation 2, kept): evolved code
+is Python in the vault; Rust changes go through the full release process.
+6. **Generated code can still be wrong.** The eight gates + canary + rollback
+reduce the risk; they do not eliminate it (LSME limitation 4, kept).
