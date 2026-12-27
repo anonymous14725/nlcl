@@ -1,4 +1,4 @@
-The Homotropic Team
+# The Homotropic Team
 # NLCL — Natural Language Computational Language
 
 **Natural language as the programming language itself.** NLCL turns English
