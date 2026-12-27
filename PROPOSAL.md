@@ -84,4 +84,5 @@ Released under the MIT licence (see `LICENSE`): anyone may use, change and build
 
 ---
 
-*M. M. Shamshiri — Independent Researcher*
+*M. M. Shamshiri — Independent Researcher*(Member of the Homotropic team)
+Created by Homotropic
