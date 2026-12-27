@@ -1,4 +1,3 @@
-# The Homotropic Team
 # NLCL — Natural Language Computational Language
 
 **Natural language as the programming language itself.** NLCL turns English
@@ -465,6 +464,8 @@ Native session commands include `:help`, `:show`, `:ir`, `:trace on`,
 
 The concept and design goals are by M. M. Shamshiri (2019); see
 [PROPOSAL.md](PROPOSAL.md). The prototype was developed with assistance from
-Claude through Claude Code. This does not imply endorsement by Anthropic.
+Claude through Claude Code. 
 
 Released under the [MIT License](LICENSE).
+
+__Created by Homotropic Team__
